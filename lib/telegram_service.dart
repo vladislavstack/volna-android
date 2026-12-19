@@ -19,7 +19,8 @@ class TelegramService extends ChangeNotifier {
   int? activeChatId;
   List<Map<String, dynamic>> activeChatMessages = [];
 
-  // Кэш путей к скачанным файлам (аватарки и фото): fileId -> localPath
+  // ID последнего прочитанного собеседником сообщения для каждого чата
+  final Map<int, int> lastReadOutboxIds = {};
   final Map<int, String> downloadedFiles = {};
   final Set<int> _downloadingIds = {};
 
@@ -127,12 +128,21 @@ class TelegramService extends ChangeNotifier {
       }
     } else if (type == 'updateNewChat') {
       final chat = u['chat'] as Map<String, dynamic>;
-      final idx = chats.indexWhere((c) => c['id'] == chat['id']);
+      final int chatId = chat['id'] as int;
+      if (chat['last_read_outbox_message_id'] != null) {
+        lastReadOutboxIds[chatId] = chat['last_read_outbox_message_id'] as int;
+      }
+      final idx = chats.indexWhere((c) => c['id'] == chatId);
       if (idx >= 0) {
         chats[idx] = chat;
       } else {
         chats.add(chat);
       }
+      notifyListeners();
+    } else if (type == 'updateChatReadOutbox') {
+      final int chatId = u['chat_id'] as int;
+      final int lastReadId = u['last_read_outbox_message_id'] as int;
+      lastReadOutboxIds[chatId] = lastReadId;
       notifyListeners();
     } else if (type == 'messages') {
       for (var m in (u['messages'] ?? [])) {
@@ -147,6 +157,14 @@ class TelegramService extends ChangeNotifier {
       final msg = u['message'] as Map<String, dynamic>;
       if (msg['chat_id'] == activeChatId) {
         activeChatMessages.insert(0, msg);
+        notifyListeners();
+      }
+    } else if (type == 'updateMessageSendSucceeded') {
+      final oldId = u['old_message_id'];
+      final newMsg = u['message'] as Map<String, dynamic>;
+      final idx = activeChatMessages.indexWhere((m) => m['id'] == oldId);
+      if (idx >= 0) {
+        activeChatMessages[idx] = newMsg;
         notifyListeners();
       }
     } else if (type == 'error') {
