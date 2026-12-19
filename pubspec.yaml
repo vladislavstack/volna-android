@@ -38,6 +38,8 @@ dependencies:
   url_launcher: ^6.3.3
   path_provider: ^2.1.7
   handy_tdlib_next: ^2.3.16
+  image_picker: ^1.1.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
