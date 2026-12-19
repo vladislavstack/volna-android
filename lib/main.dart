@@ -290,21 +290,21 @@ class ChatsTab extends StatelessWidget {
 
     final type = content['@type']?.toString() ?? '';
     final caption = content['caption']?['text']?.toString() ?? '';
-    final capSuffix = caption.isNotEmpty ? ': $caption' : '';
+    final capSuffix = caption.isNotEmpty ? ' $caption' : '';
 
     switch (type) {
       case 'messageText':
         return content['text']?['text']?.toString() ?? '';
       case 'messagePhoto':
-        return '🖼 Открытка / Фото$capSuffix';
+        return '🖼${capSuffix.isNotEmpty ? capSuffix : ' Фото / Открытка'}';
       case 'messageVideo':
-        return '🎥 Видео$capSuffix';
+        return '🎥${capSuffix.isNotEmpty ? capSuffix : ' Видео'}';
       case 'messageVoiceNote':
         return '🎤 Голосовое сообщение';
       case 'messageVideoNote':
         return '⭕ Видеосообщение';
       case 'messageAudio':
-        return '🎵 Аудиозапись$capSuffix';
+        return '🎵${capSuffix.isNotEmpty ? capSuffix : ' Аудиозапись'}';
       case 'messageDocument':
         final fileName = content['document']?['file_name']?.toString() ?? 'Файл';
         return '📎 $fileName';
@@ -312,7 +312,7 @@ class ChatsTab extends StatelessWidget {
         final emoji = content['sticker']?['emoji']?.toString() ?? '😊';
         return '$emoji Стикер';
       case 'messageAnimation':
-        return '👾 GIF-анимация';
+        return '👾 GIF';
       default:
         return 'Системное сообщение';
     }
@@ -326,13 +326,21 @@ class ChatsTab extends StatelessWidget {
         if (tgService.chats.isEmpty) {
           return const Center(child: Text('Загрузка чатов...'));
         }
-        return ListView.builder(
-          padding: const EdgeInsets.all(12),
+        return ListView.separated(
+          padding: const EdgeInsets.symmetric(vertical: 4),
           itemCount: tgService.chats.length,
+          separatorBuilder: (_, __) => const Divider(color: Colors.white10, height: 1, indent: 78),
           itemBuilder: (context, i) {
             final chat = tgService.chats[i];
             final int chatId = chat['id'] as int;
             final String title = chat['title']?.toString() ?? 'Чат';
+            final chatType = chat['type']?['@type']?.toString() ?? '';
+            final bool isGroup = chatType == 'chatTypeBasicGroup' ||
+                (chatType == 'chatTypeSupergroup' && chat['type']?['is_channel'] != true);
+
+            final positions = chat['positions'] as List<dynamic>? ?? [];
+            final bool isPinned = positions.isNotEmpty && positions.first['is_pinned'] == true;
+
             final lastMsg = chat['last_message'] as Map<String, dynamic>?;
             final int lastMsgId = lastMsg?['id'] ?? 0;
             final bool isOutgoing = lastMsg?['is_outgoing'] == true;
@@ -340,116 +348,126 @@ class ChatsTab extends StatelessWidget {
             final bool isRead = isOutgoing && lastMsgId <= lastReadOutboxId && lastMsgId > 0;
             final int unreadCount = chat['unread_count'] ?? 0;
 
+            String senderPrefix = '';
+            if (isOutgoing) {
+              senderPrefix = 'Вы';
+            } else if (isGroup && lastMsg != null) {
+              final sender = lastMsg['sender_id'] as Map<String, dynamic>?;
+              if (sender != null && sender['@type'] == 'messageSenderUser') {
+                senderPrefix = tgService.getUserName(sender['user_id'] as int);
+              }
+            }
+
             final String timeStr = _formatChatTime(lastMsg?['date'] as int?);
             final String previewText = _extractPreviewText(lastMsg);
 
             final photoFile = chat['photo']?['small'] as Map<String, dynamic>?;
             final avatarPath = tgService.getFilePath(photoFile);
 
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF131622),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: unreadCount > 0
-                      ? const Color(0xFF00F5D4).withValues(alpha: 0.45)
-                      : Colors.white10,
-                ),
-              ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => ChatScreen(chatId: chatId, chatTitle: title, avatarPath: avatarPath),
-                )),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 26,
-                        backgroundColor: const Color(0xFFB5179E).withValues(alpha: 0.25),
-                        backgroundImage: avatarPath != null ? FileImage(File(avatarPath)) : null,
-                        child: avatarPath == null
-                            ? Text(title.isNotEmpty ? title[0].toUpperCase() : '?',
-                                style: const TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, fontSize: 19))
-                            : null,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                                  ),
+            return InkWell(
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => ChatScreen(chatId: chatId, chatTitle: title, avatarPath: avatarPath),
+              )),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    CircleAvatar(
+                      radius: 27,
+                      backgroundColor: const Color(0xFFB5179E).withValues(alpha: 0.25),
+                      backgroundImage: avatarPath != null ? FileImage(File(avatarPath)) : null,
+                      child: avatarPath == null
+                          ? Text(title.isNotEmpty ? title[0].toUpperCase() : '?',
+                              style: const TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, fontSize: 20))
+                          : null,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.white),
                                 ),
-                                const SizedBox(width: 6),
-                                if (isOutgoing) ...[
-                                  Icon(
-                                    isRead ? Icons.done_all : Icons.done,
-                                    size: 16,
-                                    color: isRead ? const Color(0xFF00F5D4) : Colors.white38,
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                                Text(
-                                  timeStr,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: unreadCount > 0 ? const Color(0xFF00F5D4) : Colors.white38,
-                                  ),
+                              ),
+                              const SizedBox(width: 6),
+                              if (isOutgoing) ...[
+                                Icon(
+                                  isRead ? Icons.done_all : Icons.done,
+                                  size: 16,
+                                  color: isRead ? const Color(0xFF00F5D4) : Colors.white38,
                                 ),
+                                const SizedBox(width: 4),
                               ],
-                            ),
-                            const SizedBox(height: 5),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Expanded(
-                                  child: RichText(
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    text: TextSpan(
-                                      style: const TextStyle(fontSize: 13.5, color: Colors.white60, height: 1.25),
-                                      children: [
-                                        if (isOutgoing)
-                                          const TextSpan(
-                                            text: 'Вы: ',
-                                            style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.w600),
-                                          ),
-                                        TextSpan(text: previewText),
-                                      ],
-                                    ),
-                                  ),
+                              Text(
+                                timeStr,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: unreadCount > 0 ? const Color(0xFF00F5D4) : Colors.white38,
                                 ),
-                                if (unreadCount > 0) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF00F5D4),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Text(
-                                      '$unreadCount',
-                                      style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                                ],
-                              ],
+                              ),
+                            ],
+                          ),
+                          if (senderPrefix.isNotEmpty && isGroup && !isOutgoing) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              senderPrefix,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Color(0xFF00F5D4), fontSize: 13.5, fontWeight: FontWeight.w500),
                             ),
                           ],
-                        ),
+                          const SizedBox(height: 2),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: RichText(
+                                  maxLines: (senderPrefix.isNotEmpty && isGroup && !isOutgoing) ? 1 : 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  text: TextSpan(
+                                    style: const TextStyle(fontSize: 14, color: Colors.white60, height: 1.25),
+                                    children: [
+                                      if (isOutgoing)
+                                        const TextSpan(
+                                          text: 'Вы: ',
+                                          style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.w500),
+                                        ),
+                                      TextSpan(text: previewText),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (unreadCount > 0) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF00F5D4),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    '$unreadCount',
+                                    style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ] else if (isPinned) ...[
+                                const SizedBox(width: 8),
+                                const Icon(Icons.push_pin_outlined, size: 16, color: Colors.white38),
+                              ],
+                            ],
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             );
