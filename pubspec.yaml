@@ -36,6 +36,9 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   url_launcher: ^6.3.3
+  handy_tdlib_next: ^2.3.16
+  path_provider: ^2.1.7
+  tdlib: ^1.8.56
 
 dev_dependencies:
   flutter_test:
