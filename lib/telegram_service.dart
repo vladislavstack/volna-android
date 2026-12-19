@@ -78,6 +78,43 @@ class TelegramService extends ChangeNotifier {
     return '$first $last'.trim();
   }
 
+String getChatSubtitle(Map<String, dynamic>? chat) {
+    if (chat == null) return '';
+    final type = chat['type'] as Map<String, dynamic>?;
+    final typeName = type?['@type']?.toString() ?? '';
+
+    if (typeName == 'chatTypePrivate') {
+      final int userId = type?['user_id'] ?? 0;
+      final user = usersCache[userId];
+      if (user == null) {
+        if (userId > 0 && !_requestedUsers.contains(userId)) {
+          _requestedUsers.add(userId);
+          _send({'@type': 'getUser', 'user_id': userId});
+        }
+        return 'в сети';
+      }
+      final status = user['status'] as Map<String, dynamic>?;
+      final stType = status?['@type']?.toString() ?? '';
+      if (stType == 'userStatusOnline') return 'в сети';
+      if (stType == 'userStatusRecently') return 'был(а) недавно';
+      if (stType == 'userStatusOffline') {
+        final int wasOnline = status?['was_online'] ?? 0;
+        if (wasOnline > 0) {
+          final dt = DateTime.fromMillisecondsSinceEpoch(wasOnline * 1000);
+          final hh = dt.hour.toString().padLeft(2, '0');
+          final mm = dt.minute.toString().padLeft(2, '0');
+          return 'был(а) в $hh:$mm';
+        }
+      }
+      return 'был(а) недавно';
+    } else if (typeName == 'chatTypeSupergroup') {
+      return type?['is_channel'] == true ? 'канал' : 'группа';
+    } else if (typeName == 'chatTypeBasicGroup') {
+      return 'группа';
+    }
+    return '';
+  }
+
   String? getFilePath(Map<String, dynamic>? fileObj) {
     if (fileObj == null) return null;
     final int id = fileObj['id'] ?? 0;
