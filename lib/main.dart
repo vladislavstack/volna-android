@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -41,6 +42,79 @@ class VolnaApp extends StatelessWidget {
   }
 }
 
+class AnimatedConnectionTitle extends StatefulWidget {
+  const AnimatedConnectionTitle({super.key});
+
+  @override
+  State<AnimatedConnectionTitle> createState() => _AnimatedConnectionTitleState();
+}
+
+class _AnimatedConnectionTitleState extends State<AnimatedConnectionTitle> {
+  int _dots = 1;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 450), (_) {
+      if (mounted) {
+        setState(() {
+          _dots = (_dots % 3) + 1;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: tgService,
+      builder: (context, _) {
+        final status = tgService.connectionStatus;
+        final dotsStr = '.' * _dots;
+
+        String label = 'VOLNA';
+        Color textColor = const Color(0xFF00F5D4);
+        double spacing = 2.0;
+
+        if (status == 'waiting_network') {
+          label = 'Ожидание сети$dotsStr';
+          textColor = Colors.orangeAccent;
+          spacing = 0.5;
+        } else if (status == 'connecting') {
+          label = 'Соединение$dotsStr';
+          textColor = const Color(0xFFB5179E);
+          spacing = 0.5;
+        } else if (status == 'updating') {
+          label = 'Обновление$dotsStr';
+          textColor = const Color(0xFF00F5D4);
+          spacing = 0.5;
+        }
+
+        return AnimatedSwitcher(
+          duration: const Duration(milliseconds: 250),
+          child: Text(
+            label,
+            key: ValueKey<String>(status),
+            style: TextStyle(
+              color: textColor,
+              fontWeight: FontWeight.bold,
+              fontSize: status == 'ready' ? 20 : 17,
+              letterSpacing: spacing,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
   @override
@@ -52,22 +126,33 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [const ChatsTab(), const PostcardsTab(), const VolnaPlusTab()];
+    final pages = const [
+      ChatsTab(),
+      ContactsTab(),
+      SettingsTab(),
+      ProfileTab(),
+    ];
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF0A0B10),
-        title: const Text('VOLNA', style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, letterSpacing: 2)),
+        title: const AnimatedConnectionTitle(),
       ),
       body: pages[_idx],
       bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
         backgroundColor: const Color(0xFF131622),
         currentIndex: _idx,
         selectedItemColor: const Color(0xFF00F5D4),
+        unselectedItemColor: Colors.white38,
+        selectedFontSize: 12,
+        unselectedFontSize: 11,
         onTap: (i) => setState(() => _idx = i),
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), label: 'Чаты'),
-          BottomNavigationBarItem(icon: Icon(Icons.card_giftcard), label: 'Открытки'),
-          BottomNavigationBarItem(icon: Icon(Icons.bolt), label: 'Volna+'),
+          BottomNavigationBarItem(icon: Icon(Icons.contacts_outlined), label: 'Контакты'),
+          BottomNavigationBarItem(icon: Icon(Icons.settings_outlined), label: 'Настройки'),
+          BottomNavigationBarItem(icon: Icon(Icons.person_outline), label: 'Профиль'),
         ],
       ),
     );
@@ -133,6 +218,277 @@ class ChatsTab extends StatelessWidget {
   }
 }
 
+class ContactsTab extends StatelessWidget {
+  const ContactsTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: tgService,
+      builder: (context, _) {
+        final ids = tgService.contactUserIds;
+        if (ids.isEmpty) {
+          return const Center(child: Text('Список контактов загружается или пуст', style: TextStyle(color: Colors.white54)));
+        }
+
+        return ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: ids.length,
+          itemBuilder: (context, i) {
+            final userId = ids[i];
+            final user = tgService.usersCache[userId];
+            final firstName = user?['first_name']?.toString() ?? 'Пользователь';
+            final lastName = user?['last_name']?.toString() ?? '';
+            final fullName = '$firstName $lastName'.trim();
+            final phone = user?['phone_number']?.toString() ?? '';
+            final photoFile = user?['profile_photo']?['small'] as Map<String, dynamic>?;
+            final avatarPath = tgService.getFilePath(photoFile);
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF131622),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.white10),
+              ),
+              child: ListTile(
+                onTap: () async {
+                  final chatInfo = await tgService.createPrivateChat(userId);
+                  if (context.mounted) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatScreen(
+                          chatId: chatInfo['id'] as int,
+                          chatTitle: chatInfo['title'] as String,
+                          avatarPath: avatarPath,
+                        ),
+                      ),
+                    );
+                  }
+                },
+                leading: CircleAvatar(
+                  radius: 22,
+                  backgroundColor: const Color(0xFF00F5D4).withValues(alpha: 0.2),
+                  backgroundImage: avatarPath != null ? FileImage(File(avatarPath)) : null,
+                  child: avatarPath == null
+                      ? Text(fullName.isNotEmpty ? fullName[0].toUpperCase() : '?',
+                          style: const TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold))
+                      : null,
+                ),
+                title: Text(fullName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(phone.isNotEmpty ? '+$phone' : 'Контакт Telegram', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                trailing: const Icon(Icons.chat_outlined, color: Color(0xFFB5179E), size: 20),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+class SettingsTab extends StatefulWidget {
+  const SettingsTab({super.key});
+
+  @override
+  State<SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<SettingsTab> {
+  bool _neonGlow = true;
+  bool _notifications = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF131622), Color(0xFF231136)]),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFF00F5D4)),
+          ),
+          child: const Row(
+            children: [
+              Icon(Icons.bolt, size: 42, color: Color(0xFF00F5D4)),
+              SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Подписка Volna+', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    SizedBox(height: 4),
+                    Text('Оплата подписки скоро откроется', style: TextStyle(color: Colors.white60, fontSize: 13)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        SwitchListTile(
+          title: const Text('Неоновая подсветка рамок'),
+          subtitle: const Text('Свечение элементов интерфейса Volna', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          activeThumbColor: const Color(0xFF00F5D4),
+          value: _neonGlow,
+          onChanged: (v) => setState(() => _neonGlow = v),
+        ),
+        SwitchListTile(
+          title: const Text('Уведомления о сообщениях'),
+          subtitle: const Text('Звук и вибрация при новых входящих', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          activeThumbColor: const Color(0xFF00F5D4),
+          value: _notifications,
+          onChanged: (v) => setState(() => _notifications = v),
+        ),
+        const Divider(color: Colors.white12, height: 32),
+        ListTile(
+          leading: const Icon(Icons.card_giftcard, color: Color(0xFFB5179E)),
+          title: const Text('Каталог открыток Volna'),
+          subtitle: const Text('Доступно 4 эксклюзивные открытки', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+          onTap: () {
+            showModalBottomSheet(
+              context: context,
+              backgroundColor: const Color(0xFF131622),
+              builder: (_) => Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('ОТКРЫТКИ VOLNA (ОТПРАВКА ВНУТРИ ЧАТОВ)',
+                        style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 16),
+                    ...volnaPostcards.map((c) => ListTile(
+                          leading: Text(c.emoji, style: const TextStyle(fontSize: 26)),
+                          title: Text(c.title),
+                        )),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class ProfileTab extends StatelessWidget {
+  const ProfileTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: tgService,
+      builder: (context, _) {
+        final user = tgService.currentUser;
+        final firstName = user?['first_name']?.toString() ?? 'Пользователь';
+        final lastName = user?['last_name']?.toString() ?? '';
+        final fullName = '$firstName $lastName'.trim();
+        final phone = user?['phone_number']?.toString() ?? '';
+        final username = user?['usernames']?['editable_username']?.toString() ?? '';
+        final photoFile = user?['profile_photo']?['small'] as Map<String, dynamic>?;
+        final avatarPath = tgService.getFilePath(photoFile);
+
+        return Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFF00F5D4), width: 2),
+                  boxShadow: [BoxShadow(color: const Color(0xFF00F5D4).withValues(alpha: 0.3), blurRadius: 20)],
+                ),
+                child: CircleAvatar(
+                  radius: 52,
+                  backgroundColor: const Color(0xFF131622),
+                  backgroundImage: avatarPath != null ? FileImage(File(avatarPath)) : null,
+                  child: avatarPath == null
+                      ? Text(fullName.isNotEmpty ? fullName[0].toUpperCase() : 'V',
+                          style: const TextStyle(fontSize: 38, color: Color(0xFF00F5D4), fontWeight: FontWeight.bold))
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(fullName, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+              if (username.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text('@$username', style: const TextStyle(color: Color(0xFF00F5D4), fontSize: 15)),
+              ],
+              const SizedBox(height: 24),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF131622),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Телефон', style: TextStyle(color: Colors.white54)),
+                        Text(phone.isNotEmpty ? '+$phone' : 'Скрыт', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                    const Divider(color: Colors.white10, height: 24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('ID аккаунта', style: TextStyle(color: Colors.white54)),
+                        Text('${user?['id'] ?? '-'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    showDialog(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        backgroundColor: const Color(0xFF131622),
+                        title: const Text('Выход из аккаунта'),
+                        content: const Text('Вы действительно хотите выйти из аккаунта Telegram в Volna?'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+                          TextButton(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              tgService.logOut();
+                            },
+                            child: const Text('Выйти', style: TextStyle(color: Colors.redAccent)),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.logout, color: Colors.redAccent),
+                  label: const Text('ВЫЙТИ ИЗ АККАУНТА', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Colors.redAccent),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class ChatScreen extends StatefulWidget {
   final int chatId;
   final String chatTitle;
@@ -163,9 +519,7 @@ class _ChatScreenState extends State<ChatScreen> {
   String _formatTime(int? timestamp) {
     if (timestamp == null) return '';
     final dt = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mm = dt.minute.toString().padLeft(2, '0');
-    return '$hh:$mm';
+    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
   Future<void> _pickGalleryImage() async {
@@ -240,7 +594,9 @@ class _ChatScreenState extends State<ChatScreen> {
               radius: 18,
               backgroundColor: const Color(0xFFB5179E).withValues(alpha: 0.3),
               backgroundImage: widget.avatarPath != null ? FileImage(File(widget.avatarPath!)) : null,
-              child: widget.avatarPath == null ? Text(widget.chatTitle[0].toUpperCase()) : null,
+              child: widget.avatarPath == null
+                  ? Text(widget.chatTitle.isNotEmpty ? widget.chatTitle[0].toUpperCase() : '?')
+                  : null,
             ),
             const SizedBox(width: 10),
             Expanded(child: Text(widget.chatTitle, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17))),
@@ -397,46 +753,5 @@ class FullScreenImageViewer extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class PostcardsTab extends StatelessWidget {
-  const PostcardsTab({super.key});
-  @override
-  Widget build(BuildContext context) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: volnaPostcards.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.9,
-      ),
-      itemBuilder: (_, i) {
-        final card = volnaPostcards[i];
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF131622),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: card.accentColor),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(card.emoji, style: const TextStyle(fontSize: 48)),
-              const SizedBox(height: 12),
-              Text(card.title, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold)),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class VolnaPlusTab extends StatelessWidget {
-  const VolnaPlusTab({super.key});
-  @override
-  Widget build(BuildContext context) {
-    return const Center(child: Text('Подписка Volna+ скоро откроется', style: TextStyle(color: Color(0xFF00F5D4), fontSize: 18)));
   }
 }
