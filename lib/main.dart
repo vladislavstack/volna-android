@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'telegram_service.dart';
@@ -42,6 +43,114 @@ class VolnaApp extends StatelessWidget {
   }
 }
 
+// ЗИМНЯЯ АНИМАЦИЯ СНЕГА В ШАПКЕ (1 ДЕКАБРЯ - 28/29 ФЕВРАЛЯ)
+class _Snowflake {
+  double x;
+  double y;
+  double radius;
+  double speed;
+  double drift;
+  bool isNeon;
+
+  _Snowflake({
+    required this.x,
+    required this.y,
+    required this.radius,
+    required this.speed,
+    required this.drift,
+    required this.isNeon,
+  });
+}
+
+class WinterHeaderSnow extends StatefulWidget {
+  const WinterHeaderSnow({super.key});
+
+  @override
+  State<WinterHeaderSnow> createState() => _WinterHeaderSnowState();
+}
+
+class _WinterHeaderSnowState extends State<WinterHeaderSnow> with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  final List<_Snowflake> _flakes = [];
+  final Random _rnd = Random();
+
+  bool get _isWinterSeason {
+    final now = DateTime.now();
+    return now.month == 12 || now.month == 1 || now.month == 2;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: const Duration(seconds: 10))
+      ..addListener(() {
+        if (!_isWinterSeason) return;
+        for (final f in _flakes) {
+          f.y += f.speed;
+          f.x += sin(f.y * 0.05) * f.drift;
+          if (f.y > 70) {
+            f.y = -5;
+            f.x = _rnd.nextDouble();
+          }
+          if (f.x > 1.0) f.x = 0.0;
+          if (f.x < 0.0) f.x = 1.0;
+        }
+        setState(() {});
+      });
+
+    if (_isWinterSeason) {
+      for (int i = 0; i < 28; i++) {
+        _flakes.add(_Snowflake(
+          x: _rnd.nextDouble(),
+          y: _rnd.nextDouble() * 70,
+          radius: 1.2 + _rnd.nextDouble() * 2.0,
+          speed: 0.35 + _rnd.nextDouble() * 0.55,
+          drift: 0.0015 + _rnd.nextDouble() * 0.002,
+          isNeon: _rnd.nextBool(),
+        ));
+      }
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isWinterSeason) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: CustomPaint(
+        painter: _SnowPainter(_flakes),
+        size: Size.infinite,
+      ),
+    );
+  }
+}
+
+class _SnowPainter extends CustomPainter {
+  final List<_Snowflake> flakes;
+  _SnowPainter(this.flakes);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final f in flakes) {
+      final paint = Paint()
+        ..color = f.isNeon
+            ? const Color(0xFF00F5D4).withValues(alpha: 0.55)
+            : Colors.white.withValues(alpha: 0.65);
+      canvas.drawCircle(Offset(f.x * size.width, f.y), f.radius, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SnowPainter oldDelegate) => true;
+}
+
+// ВИДЖЕТ АНИМАЦИИ СТАТУСА СЕТИ В ШАПКЕ
 class AnimatedConnectionTitle extends StatefulWidget {
   const AnimatedConnectionTitle({super.key});
 
@@ -136,6 +245,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF0A0B10),
+        flexibleSpace: const WinterHeaderSnow(),
         title: const AnimatedConnectionTitle(),
       ),
       body: pages[_idx],
@@ -159,8 +269,54 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   }
 }
 
+// ВКЛАДКА 1: ЧАТЫ С ПОДРОБНЫМ ПРЕДПРОСМОТРОМ СООБЩЕНИЙ
 class ChatsTab extends StatelessWidget {
   const ChatsTab({super.key});
+
+  String _formatChatTime(int? timestamp) {
+    if (timestamp == null || timestamp == 0) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
+    final now = DateTime.now();
+    if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
+      return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    }
+    return '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}';
+  }
+
+  String _extractPreviewText(Map<String, dynamic>? lastMsg) {
+    if (lastMsg == null) return 'Нет сообщений';
+    final content = lastMsg['content'] as Map<String, dynamic>?;
+    if (content == null) return '';
+
+    final type = content['@type']?.toString() ?? '';
+    final caption = content['caption']?['text']?.toString() ?? '';
+    final capSuffix = caption.isNotEmpty ? ': $caption' : '';
+
+    switch (type) {
+      case 'messageText':
+        return content['text']?['text']?.toString() ?? '';
+      case 'messagePhoto':
+        return '🖼 Открытка / Фото$capSuffix';
+      case 'messageVideo':
+        return '🎥 Видео$capSuffix';
+      case 'messageVoiceNote':
+        return '🎤 Голосовое сообщение';
+      case 'messageVideoNote':
+        return '⭕ Видеосообщение';
+      case 'messageAudio':
+        return '🎵 Аудиозапись$capSuffix';
+      case 'messageDocument':
+        final fileName = content['document']?['file_name']?.toString() ?? 'Файл';
+        return '📎 $fileName';
+      case 'messageSticker':
+        final emoji = content['sticker']?['emoji']?.toString() ?? '😊';
+        return '$emoji Стикер';
+      case 'messageAnimation':
+        return '👾 GIF-анимация';
+      default:
+        return 'Системное сообщение';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -175,40 +331,126 @@ class ChatsTab extends StatelessWidget {
           itemCount: tgService.chats.length,
           itemBuilder: (context, i) {
             final chat = tgService.chats[i];
-            final title = chat['title']?.toString() ?? 'Чат';
-            final content = chat['last_message']?['content'];
-            String subtitle = '';
-            if (content != null && content['@type'] == 'messageText') {
-              subtitle = content['text']?['text']?.toString() ?? '';
-            } else if (content != null && content['@type'] == 'messagePhoto') {
-              subtitle = '🖼 Открытка / Фото';
-            }
+            final int chatId = chat['id'] as int;
+            final String title = chat['title']?.toString() ?? 'Чат';
+            final lastMsg = chat['last_message'] as Map<String, dynamic>?;
+            final int lastMsgId = lastMsg?['id'] ?? 0;
+            final bool isOutgoing = lastMsg?['is_outgoing'] == true;
+            final int lastReadOutboxId = tgService.lastReadOutboxIds[chatId] ?? 0;
+            final bool isRead = isOutgoing && lastMsgId <= lastReadOutboxId && lastMsgId > 0;
+            final int unreadCount = chat['unread_count'] ?? 0;
+
+            final String timeStr = _formatChatTime(lastMsg?['date'] as int?);
+            final String previewText = _extractPreviewText(lastMsg);
 
             final photoFile = chat['photo']?['small'] as Map<String, dynamic>?;
             final avatarPath = tgService.getFilePath(photoFile);
 
             return Container(
-              margin: const EdgeInsets.only(bottom: 8),
+              margin: const EdgeInsets.only(bottom: 10),
               decoration: BoxDecoration(
                 color: const Color(0xFF131622),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white10),
-              ),
-              child: ListTile(
-                onTap: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => ChatScreen(chatId: chat['id'] as int, chatTitle: title, avatarPath: avatarPath),
-                )),
-                leading: CircleAvatar(
-                  radius: 24,
-                  backgroundColor: const Color(0xFFB5179E).withValues(alpha: 0.25),
-                  backgroundImage: avatarPath != null ? FileImage(File(avatarPath)) : null,
-                  child: avatarPath == null
-                      ? Text(title.isNotEmpty ? title[0].toUpperCase() : '?',
-                          style: const TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, fontSize: 18))
-                      : null,
+                border: Border.all(
+                  color: unreadCount > 0
+                      ? const Color(0xFF00F5D4).withValues(alpha: 0.45)
+                      : Colors.white10,
                 ),
-                title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60)),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => ChatScreen(chatId: chatId, chatTitle: title, avatarPath: avatarPath),
+                )),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 26,
+                        backgroundColor: const Color(0xFFB5179E).withValues(alpha: 0.25),
+                        backgroundImage: avatarPath != null ? FileImage(File(avatarPath)) : null,
+                        child: avatarPath == null
+                            ? Text(title.isNotEmpty ? title[0].toUpperCase() : '?',
+                                style: const TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, fontSize: 19))
+                            : null,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                if (isOutgoing) ...[
+                                  Icon(
+                                    isRead ? Icons.done_all : Icons.done,
+                                    size: 16,
+                                    color: isRead ? const Color(0xFF00F5D4) : Colors.white38,
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                Text(
+                                  timeStr,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: unreadCount > 0 ? const Color(0xFF00F5D4) : Colors.white38,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(
+                                  child: RichText(
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    text: TextSpan(
+                                      style: const TextStyle(fontSize: 13.5, color: Colors.white60, height: 1.25),
+                                      children: [
+                                        if (isOutgoing)
+                                          const TextSpan(
+                                            text: 'Вы: ',
+                                            style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.w600),
+                                          ),
+                                        TextSpan(text: previewText),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (unreadCount > 0) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF00F5D4),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      '$unreadCount',
+                                      style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             );
           },
@@ -287,6 +529,7 @@ class ContactsTab extends StatelessWidget {
     );
   }
 }
+
 class SettingsTab extends StatefulWidget {
   const SettingsTab({super.key});
 
