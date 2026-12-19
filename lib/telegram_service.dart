@@ -13,7 +13,6 @@ class TelegramService extends ChangeNotifier {
   Timer? _pollingTimer;
 
   String authState = 'loading';
-  // 'waiting_network', 'connecting', 'updating', 'ready'
   String connectionStatus = 'connecting';
   String? errorMessage;
   String? emailPattern;
@@ -21,6 +20,7 @@ class TelegramService extends ChangeNotifier {
   Map<String, dynamic>? currentUser;
   List<Map<String, dynamic>> chats = [];
   final Map<int, Map<String, dynamic>> usersCache = {};
+  final Set<int> _requestedUsers = {};
   List<int> contactUserIds = [];
 
   int? activeChatId;
@@ -64,6 +64,20 @@ class TelegramService extends ChangeNotifier {
     if (_clientId != null) TdPlugin.instance.tdSend(_clientId!, jsonEncode(req));
   }
 
+  String getUserName(int userId) {
+    final u = usersCache[userId];
+    if (u == null) {
+      if (userId > 0 && !_requestedUsers.contains(userId)) {
+        _requestedUsers.add(userId);
+        _send({'@type': 'getUser', 'user_id': userId});
+      }
+      return '';
+    }
+    final first = u['first_name']?.toString() ?? '';
+    final last = u['last_name']?.toString() ?? '';
+    return '$first $last'.trim();
+  }
+
   String? getFilePath(Map<String, dynamic>? fileObj) {
     if (fileObj == null) return null;
     final int id = fileObj['id'] ?? 0;
@@ -83,6 +97,19 @@ class TelegramService extends ChangeNotifier {
       _send({'@type': 'downloadFile', 'file_id': id, 'priority': 16, 'offset': 0, 'limit': 0, 'synchronous': false});
     }
     return null;
+  }
+
+  void _sortChats() {
+    chats.sort((a, b) {
+      final posA = (a['positions'] as List<dynamic>? ?? []);
+      final posB = (b['positions'] as List<dynamic>? ?? []);
+      final orderA = posA.isNotEmpty ? (posA.first['order']?.toString() ?? '0') : '0';
+      final orderB = posB.isNotEmpty ? (posB.first['order']?.toString() ?? '0') : '0';
+      if (orderA.length != orderB.length) {
+        return orderB.length.compareTo(orderA.length);
+      }
+      return orderB.compareTo(orderA);
+    });
   }
 
   Future<void> _handleUpdate(Map<String, dynamic> u) async {
@@ -183,7 +210,34 @@ class TelegramService extends ChangeNotifier {
       } else {
         chats.add(chat);
       }
+      _sortChats();
       notifyListeners();
+    } else if (type == 'updateChatLastMessage') {
+      final int chatId = u['chat_id'] as int;
+      final idx = chats.indexWhere((c) => c['id'] == chatId);
+      if (idx >= 0) {
+        chats[idx]['last_message'] = u['last_message'];
+        if (u['positions'] != null) {
+          chats[idx]['positions'] = u['positions'];
+        }
+        _sortChats();
+        notifyListeners();
+      }
+    } else if (type == 'updateChatPosition') {
+      final int chatId = u['chat_id'] as int;
+      final idx = chats.indexWhere((c) => c['id'] == chatId);
+      if (idx >= 0 && u['position'] != null) {
+        chats[idx]['positions'] = [u['position']];
+        _sortChats();
+        notifyListeners();
+      }
+    } else if (type == 'updateChatReadInbox') {
+      final int chatId = u['chat_id'] as int;
+      final idx = chats.indexWhere((c) => c['id'] == chatId);
+      if (idx >= 0) {
+        chats[idx]['unread_count'] = u['unread_count'] ?? 0;
+        notifyListeners();
+      }
     } else if (type == 'chat') {
       final int chatId = u['id'] as int;
       final String title = u['title']?.toString() ?? 'Чат';
@@ -270,7 +324,7 @@ class TelegramService extends ChangeNotifier {
     _send({'@type': 'logOut'});
   }
 
-  void loadChats() => _send({'@type': 'loadChats', 'limit': 30});
+  void loadChats() => _send({'@type': 'loadChats', 'limit': 40});
 
   void loadMeAndContacts() {
     _send({'@type': 'getMe'});
