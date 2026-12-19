@@ -6,134 +6,175 @@ import 'package:handy_tdlib_next/handy_tdlib_next.dart';
 import 'package:path_provider/path_provider.dart';
 
 class TelegramService extends ChangeNotifier {
-  // ВПИШИТЕ СЮДА СВОИ ДАННЫЕ С MY.TELEGRAM.ORG:
-    static const int apiId = 28924286; 
-      static const String apiHash = '45134d88df44dcd9b5969dd50408f42c';
+  static const int apiId = 28924286;
+  static const String apiHash = '45134d88df44dcd9b5969dd50408f42c';
 
-        int? _clientId;
-          bool _isRunning = false;
+  int? _clientId;
+  Timer? _pollingTimer;
 
-            // Текущий этап авторизации: 'wait_phone', 'wait_code', 'wait_password', 'ready'
-              String authState = 'loading';
-                String? errorMessage;
-                  List<Map<String, dynamic>> chats = [];
+  String authState = 'loading';
+  String? errorMessage;
+  String? emailPattern;
+  List<Map<String, dynamic>> chats = [];
+  int? activeChatId;
+  List<Map<String, dynamic>> activeChatMessages = [];
 
-                    Future<void> init() async {
-                        try {
-                              await TdPlugin.initialize();
-                                    _clientId = TdPlugin.instance.tdCreateClientId();
-                                          _isRunning = true;
+  Future<void> init() async {
+    if (apiId == 12345678 || apiHash.contains('вставьте')) {
+      authState = 'wait_phone';
+      errorMessage = 'Впишите свои apiId и apiHash в lib/telegram_service.dart';
+      notifyListeners();
+      return;
+    }
 
-                                                // Отключаем лишние логи в консоли
-                                                      TdPlugin.instance.tdExecute(jsonEncode({
-                                                              '@type': 'setLogVerbosityLevel',
-                                                                      'new_verbosity_level': 1,
-                                                                            }));
+    try {
+      await TdPlugin.initialize();
+      _clientId = TdPlugin.instance.tdCreateClientId();
+      TdPlugin.instance.tdExecute(jsonEncode({'@type': 'setLogVerbosityLevel', 'new_verbosity_level': 1}));
 
-                                                                                  _listenUpdates();
-                                                                                      } catch (e) {
-                                                                                            errorMessage = 'Ошибка запуска ядра Telegram: $e';
-                                                                                                  notifyListeners();
-                                                                                                      }
-                                                                                                        }
+      _pollingTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        if (_clientId == null) return;
+        for (int i = 0; i < 15; i++) {
+          final raw = TdPlugin.instance.tdReceive(0.0);
+          if (raw == null || raw.isEmpty) break;
+          _handleUpdate(jsonDecode(raw) as Map<String, dynamic>);
+        }
+      });
 
-                                                                                                          void _send(Map<String, dynamic> request) {
-                                                                                                              if (_clientId == null) return;
-                                                                                                                  TdPlugin.instance.tdSend(_clientId!, jsonEncode(request));
-                                                                                                                    }
+      _send({'@type': 'getAuthorizationState'});
+    } catch (e) {
+      authState = 'wait_phone';
+      errorMessage = 'Ошибка ядра: $e';
+      notifyListeners();
+    }
+  }
 
-                                                                                                                      Future<void> _listenUpdates() async {
-                                                                                                                          while (_isRunning) {
-                                                                                                                                final raw = TdPlugin.instance.tdReceive(0.1);
-                                                                                                                                      if (raw != null && raw.isNotEmpty) {
-                                                                                                                                              final data = jsonDecode(raw) as Map<String, dynamic>;
-                                                                                                                                                      await _handleUpdate(data);
-                                                                                                                                                            } else {
-                                                                                                                                                                    await Future.delayed(const Duration(milliseconds: 50));
-                                                                                                                                                                          }
-                                                                                                                                                                              }
-                                                                                                                                                                                }
+  void _send(Map<String, dynamic> req) {
+    if (_clientId != null) TdPlugin.instance.tdSend(_clientId!, jsonEncode(req));
+  }
 
-                                                                                                                                                                                  Future<void> _handleUpdate(Map<String, dynamic> update) async {
-                                                                                                                                                                                      final type = update['@type'];
+  Future<void> _handleUpdate(Map<String, dynamic> u) async {
+    final type = u['@type'];
+    if (type == 'updateAuthorizationState') {
+      final st = u['authorization_state'];
+      final stType = st['@type'];
+      if (stType == 'authorizationStateWaitTdlibParameters') {
+        final dir = await getApplicationDocumentsDirectory();
+        _send({
+          '@type': 'setTdlibParameters',
+          'database_directory': '${dir.path}/tdlib_db',
+          'files_directory': '${dir.path}/tdlib_files',
+          'use_message_database': true,
+          'api_id': apiId,
+          'api_hash': apiHash,
+          'system_language_code': 'ru',
+          'device_model': Platform.operatingSystem,
+          'application_version': '1.0.0',
+        });
+      } else if (stType == 'authorizationStateWaitPhoneNumber') {
+        authState = 'wait_phone';
+        notifyListeners();
+      } else if (stType == 'authorizationStateWaitEmailCode') {
+        authState = 'wait_email_code';
+        emailPattern = st['code_info']?['email_address_pattern']?.toString();
+        notifyListeners();
+      } else if (stType == 'authorizationStateWaitCode') {
+        authState = 'wait_code';
+        notifyListeners();
+      } else if (stType == 'authorizationStateWaitPassword') {
+        authState = 'wait_password';
+        notifyListeners();
+      } else if (stType == 'authorizationStateReady') {
+        authState = 'ready';
+        notifyListeners();
+        loadChats();
+      }
+    } else if (type == 'updateNewChat') {
+      final chat = u['chat'] as Map<String, dynamic>;
+      final idx = chats.indexWhere((c) => c['id'] == chat['id']);
+      if (idx >= 0) {
+        chats[idx] = chat;
+      } else {
+        chats.add(chat);
+      }
+      notifyListeners();
+    } else if (type == 'messages') {
+      for (var m in (u['messages'] ?? [])) {
+        final msg = m as Map<String, dynamic>;
+        if (msg['chat_id'] == activeChatId && !activeChatMessages.any((x) => x['id'] == msg['id'])) {
+          activeChatMessages.add(msg);
+        }
+      }
+      activeChatMessages.sort((a, b) => (b['date'] as int).compareTo(a['date'] as int));
+      notifyListeners();
+    } else if (type == 'updateNewMessage') {
+      final msg = u['message'] as Map<String, dynamic>;
+      if (msg['chat_id'] == activeChatId) {
+        activeChatMessages.insert(0, msg);
+        notifyListeners();
+      }
+    } else if (type == 'error') {
+      errorMessage = u['message']?.toString();
+      notifyListeners();
+    }
+  }
 
-                                                                                                                                                                                          if (type == 'updateAuthorizationState') {
-                                                                                                                                                                                                final state = update['authorization_state']['@type'];
+  void sendPhoneNumber(String phone) {
+    errorMessage = null;
+    notifyListeners();
+    _send({'@type': 'setAuthenticationPhoneNumber', 'phone_number': phone.trim()});
+  }
 
-                                                                                                                                                                                                      if (state == 'authorizationStateWaitTdlibParameters') {
-                                                                                                                                                                                                              final dir = await getApplicationDocumentsDirectory();
-                                                                                                                                                                                                                      _send({
-                                                                                                                                                                                                                                '@type': 'setTdlibParameters',
-                                                                                                                                                                                                                                          'database_directory': '${dir.path}/tdlib_db',
-                                                                                                                                                                                                                                                    'files_directory': '${dir.path}/tdlib_files',
-                                                                                                                                                                                                                                                              'use_message_database': true,
-                                                                                                                                                                                                                                                                        'use_secret_chats': false,
-                                                                                                                                                                                                                                                                                  'api_id': apiId,
-                                                                                                                                                                                                                                                                                            'api_hash': apiHash,
-                                                                                                                                                                                                                                                                                                      'system_language_code': 'ru',
-                                                                                                                                                                                                                                                                                                                'device_model': Platform.operatingSystem,
-                                                                                                                                                                                                                                                                                                                          'application_version': '1.0.0',
-                                                                                                                                                                                                                                                                                                                                  });
-                                                                                                                                                                                                                                                                                                                                        } else if (state == 'authorizationStateWaitPhoneNumber') {
-                                                                                                                                                                                                                                                                                                                                                authState = 'wait_phone';
-                                                                                                                                                                                                                                                                                                                                                        notifyListeners();
-                                                                                                                                                                                                                                                                                                                                                              } else if (state == 'authorizationStateWaitCode') {
-                                                                                                                                                                                                                                                                                                                                                                      authState = 'wait_code';
-                                                                                                                                                                                                                                                                                                                                                                              notifyListeners();
-                                                                                                                                                                                                                                                                                                                                                                                    } else if (state == 'authorizationStateWaitPassword') {
-                                                                                                                                                                                                                                                                                                                                                                                            authState = 'wait_password';
-                                                                                                                                                                                                                                                                                                                                                                                                    notifyListeners();
-                                                                                                                                                                                                                                                                                                                                                                                                          } else if (state == 'authorizationStateReady') {
-                                                                                                                                                                                                                                                                                                                                                                                                                  authState = 'ready';
-                                                                                                                                                                                                                                                                                                                                                                                                                          notifyListeners();
-                                                                                                                                                                                                                                                                                                                                                                                                                                  loadChats();
-                                                                                                                                                                                                                                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                                                                                                                                                                                                                                            } else if (type == 'updateNewChat') {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                  final chat = update['chat'] as Map<String, dynamic>;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                        final existingIndex = chats.indexWhere((c) => c['id'] == chat['id']);
-                                                                                                                                                                                                                                                                                                                                                                                                                                                              if (existingIndex >= 0) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                      chats[existingIndex] = chat;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                            } else {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    chats.add(chat);
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                notifyListeners();
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    } else if (type == 'error') {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          errorMessage = update['message']?.toString();
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                notifyListeners();
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      }
+  void sendEmailCode(String code) {
+    errorMessage = null;
+    notifyListeners();
+    _send({
+      '@type': 'checkAuthenticationEmailCode',
+      'code': {'@type': 'emailAddressAuthenticationCode', 'code': code.trim()},
+    });
+  }
 
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        void sendPhoneNumber(String phone) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            errorMessage = null;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                notifyListeners();
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    _send({
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          '@type': 'setAuthenticationPhoneNumber',
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                'phone_number': phone.trim(),
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    });
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      }
+  void sendAuthCode(String code) {
+    errorMessage = null;
+    notifyListeners();
+    _send({'@type': 'checkAuthenticationCode', 'code': code.trim()});
+  }
 
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        void sendAuthCode(String code) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            errorMessage = null;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                notifyListeners();
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    _send({
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          '@type': 'checkAuthenticationCode',
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                'code': code.trim(),
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    });
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      }
+  void sendPassword(String pwd) {
+    errorMessage = null;
+    notifyListeners();
+    _send({'@type': 'checkAuthenticationPassword', 'password': pwd});
+  }
 
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        void sendPassword(String password) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            errorMessage = null;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                notifyListeners();
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    _send({
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          '@type': 'checkAuthenticationPassword',
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                'password': password,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    });
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      }
+  void resetToPhone() {
+    authState = 'wait_phone';
+    errorMessage = null;
+    notifyListeners();
+  }
 
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        void loadChats() {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            _send({
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  '@type': 'loadChats',
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        'limit': 30,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            });
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              }
+  void loadChats() => _send({'@type': 'loadChats', 'limit': 30});
+
+  void openChat(int chatId) {
+    activeChatId = chatId;
+    activeChatMessages = [];
+    notifyListeners();
+    _send({'@type': 'openChat', 'chat_id': chatId});
+    _send({'@type': 'getChatHistory', 'chat_id': chatId, 'from_message_id': 0, 'offset': 0, 'limit': 50, 'only_local': false});
+  }
+
+  void closeChat() {
+    if (activeChatId != null) {
+      _send({'@type': 'closeChat', 'chat_id': activeChatId});
+      activeChatId = null;
+    }
+  }
+
+  void sendTextMessage(int chatId, String text) {
+    if (text.trim().isEmpty) return;
+    _send({
+      '@type': 'sendMessage',
+      'chat_id': chatId,
+      'input_message_content': {'@type': 'inputMessageText', 'text': {'@type': 'formattedText', 'text': text.trim()}},
+    });
+  }
+}
