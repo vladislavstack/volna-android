@@ -19,6 +19,10 @@ class TelegramService extends ChangeNotifier {
   int? activeChatId;
   List<Map<String, dynamic>> activeChatMessages = [];
 
+  // Кэш путей к скачанным файлам (аватарки и фото): fileId -> localPath
+  final Map<int, String> downloadedFiles = {};
+  final Set<int> _downloadingIds = {};
+
   Future<void> init() async {
     if (apiId == 12345678 || apiHash.contains('вставьте')) {
       authState = 'wait_phone';
@@ -51,6 +55,27 @@ class TelegramService extends ChangeNotifier {
 
   void _send(Map<String, dynamic> req) {
     if (_clientId != null) TdPlugin.instance.tdSend(_clientId!, jsonEncode(req));
+  }
+
+  String? getFilePath(Map<String, dynamic>? fileObj) {
+    if (fileObj == null) return null;
+    final int id = fileObj['id'] ?? 0;
+    final local = fileObj['local'];
+    if (local != null && local['is_downloading_completed'] == true) {
+      final path = local['path']?.toString();
+      if (path != null && path.isNotEmpty) {
+        downloadedFiles[id] = path;
+        return path;
+      }
+    }
+    if (downloadedFiles.containsKey(id)) {
+      return downloadedFiles[id];
+    }
+    if (id > 0 && !_downloadingIds.contains(id)) {
+      _downloadingIds.add(id);
+      _send({'@type': 'downloadFile', 'file_id': id, 'priority': 16, 'offset': 0, 'limit': 0, 'synchronous': false});
+    }
+    return null;
   }
 
   Future<void> _handleUpdate(Map<String, dynamic> u) async {
@@ -88,6 +113,17 @@ class TelegramService extends ChangeNotifier {
         authState = 'ready';
         notifyListeners();
         loadChats();
+      }
+    } else if (type == 'updateFile') {
+      final file = u['file'] as Map<String, dynamic>?;
+      if (file != null && file['local']?['is_downloading_completed'] == true) {
+        final int id = file['id'] ?? 0;
+        final String path = file['local']?['path']?.toString() ?? '';
+        if (path.isNotEmpty) {
+          downloadedFiles[id] = path;
+          _downloadingIds.remove(id);
+          notifyListeners();
+        }
       }
     } else if (type == 'updateNewChat') {
       final chat = u['chat'] as Map<String, dynamic>;
@@ -175,6 +211,18 @@ class TelegramService extends ChangeNotifier {
       '@type': 'sendMessage',
       'chat_id': chatId,
       'input_message_content': {'@type': 'inputMessageText', 'text': {'@type': 'formattedText', 'text': text.trim()}},
+    });
+  }
+
+  void sendPhotoMessage(int chatId, String filePath, String caption) {
+    _send({
+      '@type': 'sendMessage',
+      'chat_id': chatId,
+      'input_message_content': {
+        '@type': 'inputMessagePhoto',
+        'photo': {'@type': 'inputFileLocal', 'path': filePath},
+        'caption': {'@type': 'formattedText', 'text': caption},
+      },
     });
   }
 }
