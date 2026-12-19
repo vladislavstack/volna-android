@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'telegram_service.dart';
 import 'auth_flow.dart';
 import 'postcard_generator.dart';
@@ -143,7 +144,8 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _msgCtrl = TextEditingController();
-  bool _sendingCard = false;
+  final ImagePicker _picker = ImagePicker();
+  bool _sendingMedia = false;
 
   @override
   void initState() {
@@ -156,6 +158,23 @@ class _ChatScreenState extends State<ChatScreen> {
     tgService.closeChat();
     _msgCtrl.dispose();
     super.dispose();
+  }
+
+  String _formatTime(int? timestamp) {
+    if (timestamp == null) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
+  Future<void> _pickGalleryImage() async {
+    final XFile? image = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+    if (image != null) {
+      setState(() => _sendingMedia = true);
+      tgService.sendPhotoMessage(widget.chatId, image.path, '');
+      if (mounted) setState(() => _sendingMedia = false);
+    }
   }
 
   void _openPostcardPicker() {
@@ -181,10 +200,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 return InkWell(
                   onTap: () async {
                     Navigator.pop(ctx);
-                    setState(() => _sendingCard = true);
+                    setState(() => _sendingMedia = true);
                     final pngPath = await PostcardGenerator.renderToPng(card);
                     tgService.sendPhotoMessage(widget.chatId, pngPath, '🎁 ${card.title}');
-                    if (mounted) setState(() => _sendingCard = false);
+                    if (mounted) setState(() => _sendingMedia = false);
                   },
                   child: Container(
                     decoration: BoxDecoration(
@@ -230,19 +249,24 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: Column(
         children: [
-          if (_sendingCard) const LinearProgressIndicator(color: Color(0xFF00F5D4)),
+          if (_sendingMedia) const LinearProgressIndicator(color: Color(0xFF00F5D4)),
           Expanded(
             child: ListenableBuilder(
               listenable: tgService,
               builder: (context, _) {
                 final msgs = tgService.activeChatMessages;
+                final lastReadId = tgService.lastReadOutboxIds[widget.chatId] ?? 0;
+
                 return ListView.builder(
                   reverse: true,
                   padding: const EdgeInsets.all(12),
                   itemCount: msgs.length,
                   itemBuilder: (context, i) {
                     final m = msgs[i];
-                    final isMe = m['is_outgoing'] == true;
+                    final int msgId = m['id'] ?? 0;
+                    final bool isMe = m['is_outgoing'] == true;
+                    final bool isRead = isMe && msgId <= lastReadId && msgId > 0;
+                    final String timeStr = _formatTime(m['date'] as int?);
                     final content = m['content'] as Map<String, dynamic>?;
                     final type = content?['@type'];
 
@@ -257,9 +281,15 @@ class _ChatScreenState extends State<ChatScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (photoPath != null)
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: Image.file(File(photoPath), width: 220, fit: BoxFit.cover),
+                            GestureDetector(
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => FullScreenImageViewer(imagePath: photoPath)),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.file(File(photoPath), width: 220, fit: BoxFit.cover),
+                              ),
                             )
                           else
                             const Padding(
@@ -281,14 +311,34 @@ class _ChatScreenState extends State<ChatScreen> {
                       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
                       child: Container(
                         margin: const EdgeInsets.symmetric(vertical: 4),
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
                         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
                         decoration: BoxDecoration(
                           color: isMe ? const Color(0xFF13222A) : const Color(0xFF131622),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: isMe ? const Color(0xFF00F5D4) : const Color(0xFFB5179E)),
                         ),
-                        child: bodyWidget,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Align(alignment: Alignment.centerLeft, child: bodyWidget),
+                            const SizedBox(height: 4),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(timeStr, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                                if (isMe) ...[
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    isRead ? Icons.done_all : Icons.done,
+                                    size: 16,
+                                    color: isRead ? const Color(0xFF00F5D4) : Colors.white54,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     );
                   },
@@ -297,12 +347,13 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
             color: const Color(0xFF131622),
             child: SafeArea(
               child: Row(
                 children: [
                   IconButton(icon: const Icon(Icons.card_giftcard, color: Color(0xFFB5179E)), onPressed: _openPostcardPicker),
+                  IconButton(icon: const Icon(Icons.attach_file, color: Color(0xFF00F5D4)), onPressed: _pickGalleryImage),
                   Expanded(
                     child: TextField(
                       controller: _msgCtrl,
@@ -321,6 +372,29 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class FullScreenImageViewer extends StatelessWidget {
+  final String imagePath;
+  const FullScreenImageViewer({super.key, required this.imagePath});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        iconTheme: const IconThemeData(color: Color(0xFF00F5D4)),
+      ),
+      body: Center(
+        child: InteractiveViewer(
+          minScale: 0.8,
+          maxScale: 4.0,
+          child: Image.file(File(imagePath)),
+        ),
       ),
     );
   }
