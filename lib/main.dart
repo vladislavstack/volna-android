@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'telegram_service.dart';
 import 'auth_flow.dart';
+import 'postcard_generator.dart';
 
 final TelegramService tgService = TelegramService();
 
@@ -53,7 +55,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF0A0B10),
-        title: const Text('VOLNA', style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold)),
+        title: const Text('VOLNA', style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, letterSpacing: 2)),
       ),
       body: pages[_idx],
       bottomNavigationBar: BottomNavigationBar(
@@ -88,15 +90,39 @@ class ChatsTab extends StatelessWidget {
           itemBuilder: (context, i) {
             final chat = tgService.chats[i];
             final title = chat['title']?.toString() ?? 'Чат';
-            final msg = chat['last_message']?['content']?['text']?['text']?.toString() ?? '';
-            return Card(
-              color: const Color(0xFF131622),
+            final content = chat['last_message']?['content'];
+            String subtitle = '';
+            if (content != null && content['@type'] == 'messageText') {
+              subtitle = content['text']?['text']?.toString() ?? '';
+            } else if (content != null && content['@type'] == 'messagePhoto') {
+              subtitle = '🖼 Открытка / Фото';
+            }
+
+            final photoFile = chat['photo']?['small'] as Map<String, dynamic>?;
+            final avatarPath = tgService.getFilePath(photoFile);
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF131622),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.white10),
+              ),
               child: ListTile(
                 onTap: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => ChatScreen(chatId: chat['id'] as int, chatTitle: title),
+                  builder: (_) => ChatScreen(chatId: chat['id'] as int, chatTitle: title, avatarPath: avatarPath),
                 )),
+                leading: CircleAvatar(
+                  radius: 24,
+                  backgroundColor: const Color(0xFFB5179E).withValues(alpha: 0.25),
+                  backgroundImage: avatarPath != null ? FileImage(File(avatarPath)) : null,
+                  child: avatarPath == null
+                      ? Text(title.isNotEmpty ? title[0].toUpperCase() : '?',
+                          style: const TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, fontSize: 18))
+                      : null,
+                ),
                 title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(msg, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60)),
               ),
             );
           },
@@ -109,13 +135,15 @@ class ChatsTab extends StatelessWidget {
 class ChatScreen extends StatefulWidget {
   final int chatId;
   final String chatTitle;
-  const ChatScreen({super.key, required this.chatId, required this.chatTitle});
+  final String? avatarPath;
+  const ChatScreen({super.key, required this.chatId, required this.chatTitle, this.avatarPath});
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
 class _ChatScreenState extends State<ChatScreen> {
   final _msgCtrl = TextEditingController();
+  bool _sendingCard = false;
 
   @override
   void initState() {
@@ -130,24 +158,54 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  void _sendCard() {
+  void _openPostcardPicker() {
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF131622),
-      builder: (_) => ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.all(16),
-        children: [
-          '🎁 Открытка Volna: Кибер-Кот ⚡',
-          '🎁 Открытка Volna: С Днем Рождения 🎂',
-          '🎁 Открытка Volna: Космический Привет 🚀',
-        ].map((card) => ListTile(
-          title: Text(card, style: const TextStyle(color: Color(0xFF00F5D4))),
-          onTap: () {
-            tgService.sendTextMessage(widget.chatId, card);
-            Navigator.pop(context);
-          },
-        )).toList(),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('ОТПРАВИТЬ КАРТИНКУ-ОТКРЫТКУ', style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold)),
+            const SizedBox(height: 16),
+            GridView.builder(
+              shrinkWrap: true,
+              itemCount: volnaPostcards.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.5,
+              ),
+              itemBuilder: (_, i) {
+                final card = volnaPostcards[i];
+                return InkWell(
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    setState(() => _sendingCard = true);
+                    final pngPath = await PostcardGenerator.renderToPng(card);
+                    tgService.sendPhotoMessage(widget.chatId, pngPath, '🎁 ${card.title}');
+                    if (mounted) setState(() => _sendingCard = false);
+                  },
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0A0B10),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: card.accentColor),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(card.emoji, style: const TextStyle(fontSize: 28)),
+                        const SizedBox(height: 4),
+                        Text(card.title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -155,9 +213,24 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(backgroundColor: const Color(0xFF131622), title: Text(widget.chatTitle)),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF131622),
+        title: Row(
+          children: [
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: const Color(0xFFB5179E).withValues(alpha: 0.3),
+              backgroundImage: widget.avatarPath != null ? FileImage(File(widget.avatarPath!)) : null,
+              child: widget.avatarPath == null ? Text(widget.chatTitle[0].toUpperCase()) : null,
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(widget.chatTitle, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17))),
+          ],
+        ),
+      ),
       body: Column(
         children: [
+          if (_sendingCard) const LinearProgressIndicator(color: Color(0xFF00F5D4)),
           Expanded(
             child: ListenableBuilder(
               listenable: tgService,
@@ -170,18 +243,52 @@ class _ChatScreenState extends State<ChatScreen> {
                   itemBuilder: (context, i) {
                     final m = msgs[i];
                     final isMe = m['is_outgoing'] == true;
-                    final text = m['content']?['text']?['text']?.toString() ?? '[Медиа]';
+                    final content = m['content'] as Map<String, dynamic>?;
+                    final type = content?['@type'];
+
+                    Widget bodyWidget;
+                    if (type == 'messagePhoto') {
+                      final sizes = content?['photo']?['sizes'] as List<dynamic>? ?? [];
+                      final bestSize = sizes.isNotEmpty ? sizes.last as Map<String, dynamic> : null;
+                      final photoPath = tgService.getFilePath(bestSize?['photo'] as Map<String, dynamic>?);
+                      final caption = content?['caption']?['text']?.toString() ?? '';
+
+                      bodyWidget = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (photoPath != null)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.file(File(photoPath), width: 220, fit: BoxFit.cover),
+                            )
+                          else
+                            const Padding(
+                              padding: EdgeInsets.all(20),
+                              child: CircularProgressIndicator(color: Color(0xFF00F5D4)),
+                            ),
+                          if (caption.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(caption, style: const TextStyle(fontSize: 14)),
+                          ],
+                        ],
+                      );
+                    } else {
+                      final text = content?['text']?['text']?.toString() ?? '[Вложение]';
+                      bodyWidget = Text(text, style: const TextStyle(fontSize: 15));
+                    }
+
                     return Align(
                       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
                       child: Container(
                         margin: const EdgeInsets.symmetric(vertical: 4),
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(10),
+                        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
                         decoration: BoxDecoration(
                           color: isMe ? const Color(0xFF13222A) : const Color(0xFF131622),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: isMe ? const Color(0xFF00F5D4) : const Color(0xFFB5179E)),
                         ),
-                        child: Text(text),
+                        child: bodyWidget,
                       ),
                     );
                   },
@@ -189,18 +296,29 @@ class _ChatScreenState extends State<ChatScreen> {
               },
             ),
           ),
-          Row(
-            children: [
-              IconButton(icon: const Icon(Icons.card_giftcard, color: Color(0xFFB5179E)), onPressed: _sendCard),
-              Expanded(child: TextField(controller: _msgCtrl, decoration: const InputDecoration(hintText: 'Сообщение...'))),
-              IconButton(
-                icon: const Icon(Icons.send, color: Color(0xFF00F5D4)),
-                onPressed: () {
-                  tgService.sendTextMessage(widget.chatId, _msgCtrl.text);
-                  _msgCtrl.clear();
-                },
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            color: const Color(0xFF131622),
+            child: SafeArea(
+              child: Row(
+                children: [
+                  IconButton(icon: const Icon(Icons.card_giftcard, color: Color(0xFFB5179E)), onPressed: _openPostcardPicker),
+                  Expanded(
+                    child: TextField(
+                      controller: _msgCtrl,
+                      decoration: const InputDecoration(hintText: 'Сообщение...', border: InputBorder.none),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.send, color: Color(0xFF00F5D4)),
+                    onPressed: () {
+                      tgService.sendTextMessage(widget.chatId, _msgCtrl.text);
+                      _msgCtrl.clear();
+                    },
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ],
       ),
@@ -212,7 +330,32 @@ class PostcardsTab extends StatelessWidget {
   const PostcardsTab({super.key});
   @override
   Widget build(BuildContext context) {
-    return const Center(child: Text('Витрина открыток Volna (отправка доступна внутри чатов)'));
+    return GridView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: volnaPostcards.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 0.9,
+      ),
+      itemBuilder: (_, i) {
+        final card = volnaPostcards[i];
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131622),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: card.accentColor),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(card.emoji, style: const TextStyle(fontSize: 48)),
+              const SizedBox(height: 12),
+              Text(card.title, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold)),
+            ],
+          ),
+        );
+      },
+    );
   }
 }
 
