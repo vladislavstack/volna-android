@@ -13,13 +13,19 @@ class TelegramService extends ChangeNotifier {
   Timer? _pollingTimer;
 
   String authState = 'loading';
+  // 'waiting_network', 'connecting', 'updating', 'ready'
+  String connectionStatus = 'connecting';
   String? errorMessage;
   String? emailPattern;
+
+  Map<String, dynamic>? currentUser;
   List<Map<String, dynamic>> chats = [];
+  final Map<int, Map<String, dynamic>> usersCache = {};
+  List<int> contactUserIds = [];
+
   int? activeChatId;
   List<Map<String, dynamic>> activeChatMessages = [];
 
-  // ID последнего прочитанного собеседником сообщения для каждого чата
   final Map<int, int> lastReadOutboxIds = {};
   final Map<int, String> downloadedFiles = {};
   final Set<int> _downloadingIds = {};
@@ -72,7 +78,7 @@ class TelegramService extends ChangeNotifier {
     if (downloadedFiles.containsKey(id)) {
       return downloadedFiles[id];
     }
-    if (id > 0 && !_downloadingIds.contains(id)) {
+    if (id > 0 && !_downloadingIds.containsKey(id)) {
       _downloadingIds.add(id);
       _send({'@type': 'downloadFile', 'file_id': id, 'priority': 16, 'offset': 0, 'limit': 0, 'synchronous': false});
     }
@@ -81,7 +87,20 @@ class TelegramService extends ChangeNotifier {
 
   Future<void> _handleUpdate(Map<String, dynamic> u) async {
     final type = u['@type'];
-    if (type == 'updateAuthorizationState') {
+
+    if (type == 'updateConnectionState') {
+      final st = u['state']?['@type'];
+      if (st == 'connectionStateWaitingForNetwork') {
+        connectionStatus = 'waiting_network';
+      } else if (st == 'connectionStateConnecting' || st == 'connectionStateConnectingToProxy') {
+        connectionStatus = 'connecting';
+      } else if (st == 'connectionStateUpdating') {
+        connectionStatus = 'updating';
+      } else if (st == 'connectionStateReady') {
+        connectionStatus = 'ready';
+      }
+      notifyListeners();
+    } else if (type == 'updateAuthorizationState') {
       final st = u['authorization_state'];
       final stType = st['@type'];
       if (stType == 'authorizationStateWaitTdlibParameters') {
@@ -114,7 +133,33 @@ class TelegramService extends ChangeNotifier {
         authState = 'ready';
         notifyListeners();
         loadChats();
+        loadMeAndContacts();
+      } else if (stType == 'authorizationStateClosed') {
+        chats.clear();
+        contactUserIds.clear();
+        currentUser = null;
+        authState = 'loading';
+        notifyListeners();
+        await init();
       }
+    } else if (type == 'updateUser') {
+      final user = u['user'] as Map<String, dynamic>;
+      usersCache[user['id'] as int] = user;
+      if (currentUser != null && user['id'] == currentUser!['id']) {
+        currentUser = user;
+      }
+      notifyListeners();
+    } else if (type == 'user') {
+      currentUser = u;
+      usersCache[u['id'] as int] = u;
+      notifyListeners();
+    } else if (type == 'users') {
+      final List<dynamic> ids = u['user_ids'] ?? [];
+      contactUserIds = ids.map((e) => e as int).toList();
+      for (final id in contactUserIds) {
+        _send({'@type': 'getUser', 'user_id': id});
+      }
+      notifyListeners();
     } else if (type == 'updateFile') {
       final file = u['file'] as Map<String, dynamic>?;
       if (file != null && file['local']?['is_downloading_completed'] == true) {
@@ -139,6 +184,13 @@ class TelegramService extends ChangeNotifier {
         chats.add(chat);
       }
       notifyListeners();
+    } else if (type == 'chat') {
+      final int chatId = u['id'] as int;
+      final String title = u['title']?.toString() ?? 'Чат';
+      final photoFile = u['photo']?['small'] as Map<String, dynamic>?;
+      final avatarPath = getFilePath(photoFile);
+      _pendingChatCompleter?.complete({'id': chatId, 'title': title, 'avatar': avatarPath});
+      _pendingChatCompleter = null;
     } else if (type == 'updateChatReadOutbox') {
       final int chatId = u['chat_id'] as int;
       final int lastReadId = u['last_read_outbox_message_id'] as int;
@@ -171,6 +223,14 @@ class TelegramService extends ChangeNotifier {
       errorMessage = u['message']?.toString();
       notifyListeners();
     }
+  }
+
+  Completer<Map<String, dynamic>>? _pendingChatCompleter;
+
+  Future<Map<String, dynamic>> createPrivateChat(int userId) {
+    _pendingChatCompleter = Completer<Map<String, dynamic>>();
+    _send({'@type': 'createPrivateChat', 'user_id': userId, 'force': false});
+    return _pendingChatCompleter!.future;
   }
 
   void sendPhoneNumber(String phone) {
@@ -206,7 +266,16 @@ class TelegramService extends ChangeNotifier {
     notifyListeners();
   }
 
+  void logOut() {
+    _send({'@type': 'logOut'});
+  }
+
   void loadChats() => _send({'@type': 'loadChats', 'limit': 30});
+
+  void loadMeAndContacts() {
+    _send({'@type': 'getMe'});
+    _send({'@type': 'getContacts'});
+  }
 
   void openChat(int chatId) {
     activeChatId = chatId;
