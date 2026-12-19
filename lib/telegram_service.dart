@@ -78,7 +78,7 @@ class TelegramService extends ChangeNotifier {
     if (downloadedFiles.containsKey(id)) {
       return downloadedFiles[id];
     }
-    if (id > 0 && !_downloadingIds.containsKey(id)) {
+    if (id > 0 && !_downloadingIds.contains(id)) {
       _downloadingIds.add(id);
       _send({'@type': 'downloadFile', 'file_id': id, 'priority': 16, 'offset': 0, 'limit': 0, 'synchronous': false});
     }
