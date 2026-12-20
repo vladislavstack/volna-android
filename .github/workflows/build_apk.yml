@@ -1,21 +1,52 @@
-name: Build Android APK
+name: Build Volna Android APK
 
 on:
   push:
-    branches: [ master ]
+    branches: [ "main", "master" ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - run: flutter pub get
-      - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Android APK
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: Copy APK with clean name
+        run: cp build/app/outputs/flutter-apk/app-release.apk Volna.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
         with:
           name: volna-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: Volna.apk
+
+      - name: Publish Direct APK to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: Volna Android (Последняя сборка)
+          body: Прямая ссылка на скачивание актуальной версии мессенджера Volna без ZIP-архива.
+          files: Volna.apk
