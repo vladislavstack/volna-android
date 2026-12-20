@@ -10,7 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  handy_tdlib_next: ^0.2.0
+  handy_tdlib_next: ^2.3.16
   path_provider: ^2.1.4
   image_picker: ^1.1.2
   record: ^5.1.2
