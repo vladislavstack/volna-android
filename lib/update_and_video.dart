@@ -299,11 +299,10 @@ class LiveVideoCircleRecorderState extends State<LiveVideoCircleRecorder> {
     }
   }
 
-  Future<void> switchCamera() async {
+    Future<void> switchCamera() async {
     if (_cameras.length < 2 || _camCtrl == null) return;
     _timer?.cancel();
     if (_isRecording) {
-      try {
       try {
         await _camCtrl!.stopVideoRecording();
       } catch (_) {}
@@ -338,7 +337,7 @@ class LiveVideoCircleRecorderState extends State<LiveVideoCircleRecorder> {
     }
   }
 
-    Future<void> cancelRecording() async {
+  Future<void> cancelRecording() async {
     _timer?.cancel();
     if (_camCtrl != null && _isRecording) {
       try {
@@ -347,8 +346,6 @@ class LiveVideoCircleRecorderState extends State<LiveVideoCircleRecorder> {
     }
     widget.onCancel();
   }
-
-
 
   @override
   void dispose() {
