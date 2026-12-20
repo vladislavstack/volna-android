@@ -1,14 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
+import 'package:camera/camera.dart';
 
 class VolnaUpdater {
   // ВПИШИТЕ ВАШ ЛОГИН GITHUB И ИМЯ РЕПОЗИТОРИЯ:
-  static const String githubOwner = 'vladislavstack';
+  static const String githubOwner = 'вставьте_ваш_логин_github';
   static const String githubRepo = 'volna-android';
-  static const String currentVersion = 'v3.38.0';
+  static const String currentVersion = 'v2.18.0';
 
   static Future<void> checkForUpdates(BuildContext context, {bool showNoUpdatesToast = false}) async {
     if (githubOwner.contains('вставьте')) return;
@@ -107,7 +109,6 @@ class VolnaUpdater {
   }
 }
 
-// КРУГЛЫЙ ПЛЕЕР ВИДЕОСООБЩЕНИЙ (КРУЖОЧКОВ) КАК В TELEGRAM
 class VideoCirclePlayer extends StatefulWidget {
   final String? localPath;
   final int duration;
@@ -230,6 +231,212 @@ class _VideoCirclePlayerState extends State<VideoCirclePlayer> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class LiveVideoCircleRecorder extends StatefulWidget {
+  final void Function(String videoPath, int durationSeconds) onFinished;
+  final VoidCallback onCancel;
+
+  const LiveVideoCircleRecorder({
+    super.key,
+    required this.onFinished,
+    required this.onCancel,
+  });
+
+  @override
+  State<LiveVideoCircleRecorder> createState() => LiveVideoCircleRecorderState();
+}
+
+class LiveVideoCircleRecorderState extends State<LiveVideoCircleRecorder> {
+  List<CameraDescription> _cameras = [];
+  CameraController? _camCtrl;
+  int _camIdx = 0;
+  bool _flashOn = false;
+  bool _isRecording = false;
+  int _tenths = 0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _initCamera(front: true);
+  }
+
+  Future<void> _initCamera({bool front = true}) async {
+    try {
+      if (_cameras.isEmpty) {
+        _cameras = await availableCameras();
+      }
+      if (_cameras.isEmpty) {
+        widget.onCancel();
+        return;
+      }
+      if (front) {
+        final fIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
+        _camIdx = fIdx >= 0 ? fIdx : 0;
+      }
+      await _camCtrl?.dispose();
+      final ctrl = CameraController(_cameras[_camIdx], ResolutionPreset.medium, enableAudio: true);
+      await ctrl.initialize();
+      if (!mounted) return;
+      setState(() => _camCtrl = ctrl);
+
+      if (!_isRecording) {
+        await ctrl.startVideoRecording();
+        _isRecording = true;
+        _timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+          if (!mounted) return;
+          setState(() => _tenths++);
+          if (_tenths >= 600) stopAndSend();
+        });
+      }
+    } catch (e) {
+      debugPrint('Camera circle error: $e');
+      widget.onCancel();
+    }
+  }
+
+  Future<void> switchCamera() async {
+    if (_cameras.length < 2 || _camCtrl == null) return;
+    _timer?.cancel();
+    if (_isRecording) {
+      try {
+      try {
+        await _camCtrl!.stopVideoRecording();
+      } catch (_) {}
+      _isRecording = false;
+    }
+    _camIdx = (_camIdx + 1) % _cameras.length;
+    await _initCamera(front: false);
+  }
+
+  Future<void> toggleFlash() async {
+    if (_camCtrl == null) return;
+    _flashOn = !_flashOn;
+    try {
+      await _camCtrl!.setFlashMode(_flashOn ? FlashMode.torch : FlashMode.off);
+      setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> stopAndSend() async {
+    _timer?.cancel();
+    if (_camCtrl == null || !_isRecording) {
+      widget.onCancel();
+      return;
+    }
+    try {
+      _isRecording = false;
+      final file = await _camCtrl!.stopVideoRecording();
+      final sec = (_tenths / 10).ceil();
+      widget.onFinished(file.path, sec > 0 ? sec : 1);
+    } catch (_) {
+      widget.onCancel();
+    }
+  }
+
+  Future<void> cancelRecording() async {
+    _timer?.cancel();
+    if (_camCtrl != null && _isRecording) {
+      try {
+        await _camCtrl!.stopVideoRecording();
+      } catch (_) {}
+    }
+    widget.onCancel();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _camCtrl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final secs = (_tenths ~/ 10).toString().padLeft(2, '0');
+    final ms = (_tenths % 10).toString();
+    final progress = (_tenths / 600).clamp(0.0, 1.0);
+
+    return Positioned.fill(
+      child: Container(
+        color: Colors.black.withValues(alpha: 0.55),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Spacer(),
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox(
+                  width: 286,
+                  height: 286,
+                  child: CircularProgressIndicator(
+                    value: progress,
+                    strokeWidth: 4,
+                    backgroundColor: Colors.white24,
+                    valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF00F5D4)),
+                  ),
+                ),
+                Container(
+                  width: 274,
+                  height: 274,
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.black),
+                  child: ClipOval(
+                    child: (_camCtrl != null && _camCtrl!.value.isInitialized)
+                        ? FittedBox(
+                            fit: BoxFit.cover,
+                            child: SizedBox(
+                              width: _camCtrl!.value.previewSize?.height ?? 274,
+                              height: _camCtrl!.value.previewSize?.width ?? 274,
+                              child: CameraPreview(_camCtrl!),
+                            ),
+                          )
+                        : const Center(child: CircularProgressIndicator(color: Color(0xFF00F5D4))),
+                  ),
+                ),
+              ],
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              color: const Color(0xFF131622),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.cameraswitch_outlined, color: Color(0xFF00F5D4)),
+                    onPressed: switchCamera,
+                  ),
+                  IconButton(
+                    icon: Icon(_flashOn ? Icons.flash_on : Icons.flash_off, color: _flashOn ? Colors.amber : Colors.white60),
+                    onPressed: toggleFlash,
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.fiber_manual_record, color: Colors.redAccent, size: 14),
+                  const SizedBox(width: 4),
+                  Text('0:$secs,$ms', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: cancelRecording,
+                    child: const Text('Отмена', style: TextStyle(color: Color(0xFF00F5D4), fontSize: 15, fontWeight: FontWeight.bold)),
+                  ),
+                  const Spacer(),
+                  GestureDetector(
+                    onTap: stopAndSend,
+                    child: const CircleAvatar(
+                      radius: 22,
+                      backgroundColor: Color(0xFF00F5D4),
+                      child: Icon(Icons.send, color: Colors.black, size: 22),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
