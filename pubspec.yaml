@@ -1,7 +1,7 @@
 name: volna
 description: Volna Messenger for Android
 publish_to: 'none'
-version: 3.14.0+16
+version: 3.15.0+17
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
