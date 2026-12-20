@@ -791,7 +791,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 },
               ),
             ),
-            if (_replyingMessage != null || _editingMessage != null)
+                        if (_replyingMessage != null || _editingMessage != null)
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 14),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -851,7 +851,6 @@ class _ChatScreenState extends State<ChatScreen> {
                           : Row(
                               children: [
                                 IconButton(
-                                  icon: Icon(
                                   icon: Icon(
                                     _showMediaPanel ? Icons.keyboard : Icons.emoji_emotions_outlined,
                                     color: const Color(0xFF00F5D4),
