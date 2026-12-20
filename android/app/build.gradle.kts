@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.volna"
+    namespace = "com.volna.volna_android"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -22,7 +22,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.volna"
+        applicationId = "com.volna.volna_android"
         minSdk = 21
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
