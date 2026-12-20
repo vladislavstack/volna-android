@@ -45,7 +45,7 @@ jobs:
           with open("pubspec.yaml", "w", encoding="utf-8") as f:
               f.write(new_txt)
 
-          for path in ["lib/main_screens.dart", "lib/telegram_service.dart"]:
+          for path in ["lib/main_screens.dart", "lib/telegram_service.dart", "lib/update_and_video.dart"]:
               if os.path.exists(path):
                   with open(path, "r", encoding="utf-8") as f:
                       c = f.read()
@@ -60,7 +60,7 @@ jobs:
 
           git config user.name "Volna Release Bot"
           git config user.email "bot@volna.app"
-          git add pubspec.yaml lib/main_screens.dart lib/telegram_service.dart || true
+          git add pubspec.yaml lib/main_screens.dart lib/telegram_service.dart lib/update_and_video.dart || true
           git commit -m "chore: release v${{ env.NEW_VERSION }} [skip ci]" || true
           git push || true
 
