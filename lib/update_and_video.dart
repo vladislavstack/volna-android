@@ -10,7 +10,7 @@ class VolnaUpdater {
   // ВПИШИТЕ ВАШ ЛОГИН GITHUB И ИМЯ РЕПОЗИТОРИЯ:
   static const String githubOwner = 'вставьте_ваш_логин_github';
   static const String githubRepo = 'volna-android';
-  static const String currentVersion = 'v2.18.0';
+  static const String currentVersion = 'v3.39.0';
 
   static Future<void> checkForUpdates(BuildContext context, {bool showNoUpdatesToast = false}) async {
     if (githubOwner.contains('вставьте')) return;
