@@ -13,8 +13,7 @@ class NotificationService {
   static TelegramService? _tgService;
   static bool _initialized = false;
 
-  static final Map<int, List<String>> _chatBuffers = {};
-  static final Map<int, int> _lastMessageIds = {};
+  static final Map<int, List<Message>> _chatMessages = {};
 
   static Future<void> init(TelegramService tgService) async {
     _tgService = tgService;
@@ -29,12 +28,23 @@ class NotificationService {
       );
       _initialized = true;
 
-      Future.delayed(const Duration(seconds: 2), () async {
-        try {
-          final androidImpl = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-          await androidImpl?.requestNotificationsPermission();
-        } catch (_) {}
-      });
+      // Запускаем тихий фоновый сервис, чтобы Android не убивал TDLib при сворачивании приложения
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      await androidImpl?.requestNotificationsPermission();
+      await androidImpl?.startForegroundService(
+        1001,
+        'Volna',
+        'Подключение к сети Volna',
+        notificationDetails: const AndroidNotificationDetails(
+          'volna_bg_service',
+          'Фоновая работа Volna',
+          channelDescription: 'Поддержание связи для мгновенных уведомлений',
+          importance: Importance.min,
+          priority: Priority.min,
+          ongoing: true,
+          showWhen: false,
+        ),
+      );
     } catch (e) {
       debugPrint('NotificationService init error: $e');
     }
@@ -49,13 +59,13 @@ class NotificationService {
     if (chatId == 0) return;
 
     if (response.actionId == 'mark_read') {
-      _chatBuffers.remove(chatId);
+      _chatMessages.remove(chatId);
       _plugin.cancel(chatId.hashCode);
       _tgService?.markChatAsRead(chatId, msgId);
     } else if (response.actionId == 'reply_action') {
       final replyText = response.input?.trim() ?? '';
       if (replyText.isNotEmpty) {
-        _chatBuffers.remove(chatId);
+        _chatMessages.remove(chatId);
         _plugin.cancel(chatId.hashCode);
         _tgService?.markChatAsRead(chatId, msgId);
         _tgService?.sendTextMessage(chatId, replyText);
@@ -63,6 +73,7 @@ class NotificationService {
     }
   }
 
+  // ТОЧНЫЙ СТИЛЬ КАК НА СКРИНШОТЕ: КРУГЛАЯ АВАТАРКА + ИМЯ + ВРЕМЯ + СПИСОК СООБЩЕНИЙ + РАЗВОРАЧИВАНИЕ
   static Future<void> showNewMessageNotification({
     required int chatId,
     required int messageId,
@@ -72,35 +83,34 @@ class NotificationService {
   }) async {
     if (!_initialized) return;
     try {
-      final list = _chatBuffers.putIfAbsent(chatId, () => []);
-      list.add(messageText);
-      if (list.length > 7) list.removeAt(0);
-      _lastMessageIds[chatId] = messageId;
-
-      final int count = list.length;
       final bool hasAvatar = avatarPath != null && avatarPath.isNotEmpty && File(avatarPath).existsSync();
+      final sender = Person(
+        name: senderTitle,
+        key: 'user_$chatId',
+        icon: hasAvatar ? BitmapFilePathAndroidIcon(avatarPath) : null,
+      );
 
-      final StyleInformation styleInfo = count > 1
-          ? InboxStyleInformation(
-              list,
-              contentTitle: '$senderTitle ($count новых)',
-              summaryText: 'Volna • $count сообщений',
-            )
-          : BigTextStyleInformation(
-              messageText,
-              contentTitle: senderTitle,
-            );
+      final list = _chatMessages.putIfAbsent(chatId, () => []);
+      list.add(Message(messageText, DateTime.now(), sender));
+      if (list.length > 8) list.removeAt(0);
+
+      final messagingStyle = MessagingStyleInformation(
+        const Person(name: 'Вы', key: 'me'),
+        conversationTitle: list.length > 1 ? senderTitle : null,
+        groupConversation: false,
+        messages: list,
+      );
 
       final androidDetails = AndroidNotificationDetails(
         'volna_messages_channel',
         'Сообщения Volna',
-        channelDescription: 'Уведомления о новых сообщениях в чатах',
+        channelDescription: 'Уведомления о новых сообщениях',
         importance: Importance.max,
         priority: Priority.high,
         color: const Color(0xFF00F5D4),
         largeIcon: hasAvatar ? FilePathAndroidBitmap(avatarPath) : null,
-        styleInformation: styleInfo,
-        number: count,
+        styleInformation: messagingStyle,
+        number: list.length,
         actions: const <AndroidNotificationAction>[
           AndroidNotificationAction(
             'reply_action',
@@ -121,7 +131,7 @@ class NotificationService {
 
       await _plugin.show(
         chatId.hashCode,
-        count > 1 ? '$senderTitle ($count)' : senderTitle,
+        senderTitle,
         messageText,
         NotificationDetails(android: androidDetails),
         payload: '$chatId:$messageId',
@@ -142,19 +152,26 @@ class NotificationService {
     if (!_initialized) return;
     try {
       final bool hasAvatar = avatarPath != null && avatarPath.isNotEmpty && File(avatarPath).existsSync();
-      final String body = originalSnippet.isNotEmpty
-          ? '$reactorName отреагировал(а) $emoji на: «$originalSnippet»'
-          : '$reactorName поставил(а) реакцию $emoji на ваше сообщение';
+      final sender = Person(
+        name: reactorName,
+        key: 'react_$chatId',
+        icon: hasAvatar ? BitmapFilePathAndroidIcon(avatarPath) : null,
+      );
+      final body = 'Поставил(а) реакцию $emoji на ваше сообщение';
+      final style = MessagingStyleInformation(
+        const Person(name: 'Вы', key: 'me'),
+        messages: [Message(body, DateTime.now(), sender)],
+      );
 
       final androidDetails = AndroidNotificationDetails(
         'volna_reactions_channel',
         'Реакции Volna',
-        channelDescription: 'Уведомления о реакциях на ваши сообщения',
+        channelDescription: 'Уведомления о реакциях',
         importance: Importance.high,
         priority: Priority.high,
         color: const Color(0xFFB5179E),
         largeIcon: hasAvatar ? FilePathAndroidBitmap(avatarPath) : null,
-        styleInformation: BigTextStyleInformation(body, contentTitle: reactorName),
+        styleInformation: style,
         actions: const <AndroidNotificationAction>[
           AndroidNotificationAction(
             'mark_read',
@@ -180,7 +197,7 @@ class NotificationService {
   static void clearChatNotifications(int chatId) {
     if (!_initialized) return;
     try {
-      _chatBuffers.remove(chatId);
+      _chatMessages.remove(chatId);
       _plugin.cancel(chatId.hashCode);
     } catch (_) {}
   }
