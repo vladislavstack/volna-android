@@ -1,3 +1,8 @@
+
+
+class TelegramService extends ChangeNotifier {
+  static const int apiId = 28924286;
+  static const String apiHash = '45134d88df44dcd9b5969dd50408f42c';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -7,8 +12,8 @@ import 'package:path_provider/path_provider.dart';
 import 'notification_service.dart';
 
 class TelegramService extends ChangeNotifier {
-  static const int apiId = 28924286;
-  static const String apiHash = '45134d88df44dcd9b5969dd50408f42c';
+  static const int apiId = 12345678;
+  static const String apiHash = 'вставьте_ваш_api_hash_сюда';
 
   int? _clientId;
   Timer? _pollingTimer;
@@ -33,9 +38,11 @@ class TelegramService extends ChangeNotifier {
   final Map<int, String> downloadedFiles = {};
   final Set<int> _downloadingIds = {};
   final Map<String, List<Map<String, dynamic>>> persistentReactions = {};
+  final List<Map<String, dynamic>> _offlineQueue = [];
   Completer<Map<String, dynamic>>? _pendingChatCompleter;
 
   Future<void> init() async {
+    await loadOfflineQueue();
     if (apiId == 12345678 || apiHash.contains('вставьте')) {
       authState = 'wait_phone';
       errorMessage = 'Впишите свои apiId и apiHash в lib/telegram_service.dart';
@@ -149,6 +156,7 @@ class TelegramService extends ChangeNotifier {
         connectionStatus = 'updating';
       } else if (st == 'connectionStateReady') {
         connectionStatus = 'ready';
+        _flushOfflineQueue();
       }
       notifyListeners();
     } else if (type == 'updateAuthorizationState') {
@@ -165,7 +173,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': Platform.operatingSystem,
-          'application_version': '3.46.0',
+          'application_version': '2.18.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -252,7 +260,8 @@ class TelegramService extends ChangeNotifier {
       _sortChats();
       notifyListeners();
     }
-    else if (type == 'updateChatLastMessage') {
+
+     else if (type == 'updateChatLastMessage') {
       final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
       if (idx >= 0) {
         chats[idx]['last_message'] = u['last_message'];
@@ -303,8 +312,10 @@ class TelegramService extends ChangeNotifier {
         final text = cType == 'messageText'
             ? (c?['text']?['text']?.toString() ?? 'Сообщение')
             : (cType == 'messagePhoto'
-                ? '🖼 Фотография'
-                : (cType == 'messageVoiceNote' ? '🎤 Голосовое сообщение' : '📎 Вложение'));
+                ? 'Фотография'
+                : (cType == 'messageVoiceNote'
+                    ? 'Голосовое сообщение'
+                    : ((cType == 'messageVideoNote' || cType == 'messageVideo') ? 'Видеосообщение' : 'Вложение')));
         NotificationService.showNewMessageNotification(
           chatId: cId,
           messageId: msg['id'] as int,
@@ -427,6 +438,19 @@ class TelegramService extends ChangeNotifier {
   void openChat(int chatId) {
     activeChatId = chatId;
     activeChatMessages = [];
+    for (final item in _offlineQueue.where((x) => x['chat_id'] == chatId)) {
+      activeChatMessages.add({
+        'id': item['temp_id'],
+        'chat_id': chatId,
+        'is_outgoing': true,
+        'is_offline_pending': true,
+        'date': item['date'] ?? (DateTime.now().millisecondsSinceEpoch ~/ 1000),
+        'content': {
+          '@type': 'messageText',
+          'text': {'@type': 'formattedText', 'text': item['text']},
+        },
+      });
+    }
     NotificationService.clearChatNotifications(chatId);
     notifyListeners();
     _send({'@type': 'openChat', 'chat_id': chatId});
@@ -446,8 +470,67 @@ class TelegramService extends ChangeNotifier {
     }
   }
 
+  Future<void> _saveOfflineQueue() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final f = File('${dir.path}/volna_offline_queue.json');
+      await f.writeAsString(jsonEncode(_offlineQueue));
+    } catch (_) {}
+  }
+
+  Future<void> loadOfflineQueue() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final f = File('${dir.path}/volna_offline_queue.json');
+      if (await f.exists()) {
+        final list = jsonDecode(await f.readAsString()) as List<dynamic>;
+        _offlineQueue.clear();
+        _offlineQueue.addAll(list.map((e) => Map<String, dynamic>.from(e as Map)));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _flushOfflineQueue() async {
+    if (_offlineQueue.isEmpty) return;
+    final items = List<Map<String, dynamic>>.from(_offlineQueue);
+    _offlineQueue.clear();
+    await _saveOfflineQueue();
+    for (final item in items) {
+      final int cId = item['chat_id'] as int;
+      final int tempId = item['temp_id'] as int;
+      final String text = item['text']?.toString() ?? '';
+      if (cId == activeChatId) {
+        activeChatMessages.removeWhere((m) => m['id'] == tempId);
+      }
+      sendTextMessage(cId, text);
+    }
+    notifyListeners();
+  }
+
   void sendTextMessage(int chatId, String text) {
     if (text.trim().isEmpty) return;
+    if (connectionStatus != 'ready') {
+      final int tempId = -DateTime.now().millisecondsSinceEpoch;
+      final int nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final offlineMsg = {
+        'id': tempId,
+        'chat_id': chatId,
+        'is_outgoing': true,
+        'is_offline_pending': true,
+        'date': nowSec,
+        'content': {
+          '@type': 'messageText',
+          'text': {'@type': 'formattedText', 'text': text.trim()},
+        },
+      };
+       _offlineQueue.add({'temp_id': tempId, 'chat_id': chatId, 'text': text.trim(), 'date': nowSec});
+      _saveOfflineQueue();
+      if (chatId == activeChatId) {
+        activeChatMessages.insert(0, offlineMsg);
+        notifyListeners();
+      }
+      return;
+    }
     _send({
       '@type': 'sendMessage',
       'chat_id': chatId,
@@ -623,10 +706,12 @@ class TelegramService extends ChangeNotifier {
         '@type': 'sendMessage',
         'chat_id': chatId,
         'input_message_content': {
-          '@type': 'inputMessageVideoNote',
-          'video_note': {'@type': 'inputFileLocal', 'path': path},
-          'duration': dur > 0 ? dur : 1,
-          'length': 384,
+          '@type': 'inputMessageVideo',
+          'video': {'@type': 'inputFileLocal', 'path': path},
+          'duration': dur > 0 ? dur : 3,
+          'width': 480,
+          'height': 480,
+          'supports_streaming': true,
         },
       });
 }
