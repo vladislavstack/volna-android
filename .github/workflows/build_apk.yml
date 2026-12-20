@@ -79,9 +79,21 @@ jobs:
       - name: Setup Gradle with Cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Fix AndroidManifest namespace and Install dependencies
+            - name: Fix AndroidManifest and Install dependencies
         run: |
-          sed -i 's|http://android.com|http://android.com|g' android/app/src/main/AndroidManifest.xml
+          python3 -c '
+          import glob, re
+          tpl = glob.glob("/opt/hostedtoolcache/flutter/**/AndroidManifest.xml", recursive=True)
+          ns = ""
+          for f in tpl:
+              m = re.search(r"xmlns:android=\"([^\"]+)\"", open(f).read())
+              if m:
+                  ns = m.group(1)
+                  break
+          p = "android/app/src/main/AndroidManifest.xml"
+          txt = re.sub(r"xmlns:android=\"[^\"]+\"", f"xmlns:android=\"{ns}\"", open(p).read())
+          open(p, "w").write(txt)
+          '
           flutter pub get
 
 
