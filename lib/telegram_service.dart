@@ -165,7 +165,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': Platform.operatingSystem,
-          'application_version': '3.25.0',
+          'application_version': '3.26.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
