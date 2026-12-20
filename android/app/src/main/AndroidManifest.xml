@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://android.com">
+<manifest xmlns:android="urn:oasis:names:tc:opendocument:xmlns:container">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
