@@ -8,7 +8,7 @@ import 'package:camera/camera.dart';
 
 class VolnaUpdater {
   // ВПИШИТЕ ВАШ ЛОГИН GITHUB И ИМЯ РЕПОЗИТОРИЯ:
-  static const String githubOwner = 'вставьте_ваш_логин_github';
+  static const String githubOwner = 'vladislavstack';
   static const String githubRepo = 'volna-android';
   static const String currentVersion = 'v3.39.0';
 
