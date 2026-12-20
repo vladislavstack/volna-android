@@ -6,8 +6,8 @@ import 'package:handy_tdlib_next/handy_tdlib_next.dart';
 import 'package:path_provider/path_provider.dart';
 
 class TelegramService extends ChangeNotifier {
-  static const int apiId = 12345678;
-  static const String apiHash = 'вставьте_ваш_api_hash_сюда';
+  static const int apiId = 28924286;
+  static const String apiHash = '45134d88df44dcd9b5969dd50408f42c';
 
   int? _clientId;
   Timer? _pollingTimer;
