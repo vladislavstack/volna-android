@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
 
 plugins {
     id("com.android.application")
@@ -25,9 +26,16 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
         versionName = flutter.versionName
     }
 
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
+    signingConfigs {
+        create("volnaRelease") {
+            val ksFile = rootProject.file("volna-release.jks")
+            val ksPass = System.getenv("VOLNA_KEYSTORE_PASS") ?: "volna2026secret"
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = ksPass
+                keyAlias = "volna"
+                keyPassword = ksPass
+            }
         }
     }
 
@@ -38,7 +46,12 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            val ksFile = rootProject.file("volna-release.jks")
+            signingConfig = if (ksFile.exists()) {
+                signingConfigs.getByName("volnaRelease")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = false
             isShrinkResources = false
         }
