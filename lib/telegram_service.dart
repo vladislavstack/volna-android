@@ -483,6 +483,43 @@ class TelegramService extends ChangeNotifier {
   }
 
   void toggleReaction(int chatId, int messageId, String emoji, bool isChosen) {
+    // 1. Мгновенно обновляем реакцию в интерфейсе (чтобы не ждать ответа сервера)
+    final msgIdx = activeChatMessages.indexWhere((m) => m['id'] == messageId);
+    if (msgIdx >= 0) {
+      final msg = activeChatMessages[msgIdx];
+      msg['interaction_info'] ??= {'@type': 'messageInteractionInfo', 'reactions': {'@type': 'messageReactions', 'reactions': []}};
+      msg['interaction_info']['reactions'] ??= {'@type': 'messageReactions', 'reactions': []};
+      final List<dynamic> list = List<dynamic>.from(msg['interaction_info']['reactions']['reactions'] ?? []);
+
+      final rIdx = list.indexWhere((r) => r['type']?['emoji'] == emoji);
+      if (isChosen) {
+        if (rIdx >= 0) {
+          final int count = (list[rIdx]['total_count'] ?? 1) - 1;
+          if (count <= 0) {
+            list.removeAt(rIdx);
+          } else {
+            list[rIdx]['total_count'] = count;
+            list[rIdx]['is_chosen'] = false;
+          }
+        }
+      } else {
+        if (rIdx >= 0) {
+          list[rIdx]['total_count'] = (list[rIdx]['total_count'] ?? 1) + 1;
+          list[rIdx]['is_chosen'] = true;
+        } else {
+          list.add({
+            '@type': 'messageReaction',
+            'type': {'@type': 'reactionTypeEmoji', 'emoji': emoji},
+            'total_count': 1,
+            'is_chosen': true,
+          });
+        }
+      }
+      msg['interaction_info']['reactions']['reactions'] = list;
+      notifyListeners();
+    }
+
+    // 2. Отправляем запрос в Telegram
     final reqType = isChosen ? 'removeMessageReaction' : 'addMessageReaction';
     _send({
       '@type': reqType,
@@ -492,7 +529,7 @@ class TelegramService extends ChangeNotifier {
         '@type': 'reactionTypeEmoji',
         'emoji': emoji,
       },
-      if (!isChosen) 'is_big': true,
+      if (!isChosen) 'is_big': false,
       if (!isChosen) 'update_recent_reactions': true,
     });
   }
