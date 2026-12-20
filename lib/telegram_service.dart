@@ -29,6 +29,7 @@ class TelegramService extends ChangeNotifier {
   final Map<int, int> lastReadOutboxIds = {};
   final Map<int, String> downloadedFiles = {};
   final Set<int> _downloadingIds = {};
+  final Map<String, List<Map<String, dynamic>>> persistentReactions = {};
 
   Completer<Map<String, dynamic>>? _pendingChatCompleter;
 
@@ -353,6 +354,12 @@ class TelegramService extends ChangeNotifier {
     return _pendingChatCompleter!.future;
   }
 
+  Future<Map<String, dynamic>?> openSavedMessages() async {
+    final int myId = currentUser?['id'] ?? 0;
+    if (myId == 0) return null;
+    return await createPrivateChat(myId);
+  }
+
   void sendPhoneNumber(String phone) {
     errorMessage = null;
     notifyListeners();
@@ -426,14 +433,8 @@ class TelegramService extends ChangeNotifier {
     _send({
       '@type': 'sendMessage',
       'chat_id': chatId,
-      'reply_to': {
-        '@type': 'inputMessageReplyToMessage',
-        'message_id': replyToMessageId,
-      },
-      'input_message_content': {
-        '@type': 'inputMessageText',
-        'text': {'@type': 'formattedText', 'text': text.trim()},
-      },
+      'reply_to': {'@type': 'inputMessageReplyToMessage', 'message_id': replyToMessageId},
+      'input_message_content': {'@type': 'inputMessageText', 'text': {'@type': 'formattedText', 'text': text.trim()}},
     });
   }
 
@@ -443,47 +444,23 @@ class TelegramService extends ChangeNotifier {
       '@type': 'editMessageText',
       'chat_id': chatId,
       'message_id': messageId,
-      'input_message_content': {
-        '@type': 'inputMessageText',
-        'text': {'@type': 'formattedText', 'text': newText.trim()},
-      },
+      'input_message_content': {'@type': 'inputMessageText', 'text': {'@type': 'formattedText', 'text': newText.trim()}},
     });
   }
 
   void deleteMessages(int chatId, List<int> messageIds, {bool revoke = true}) {
-    _send({
-      '@type': 'deleteMessages',
-      'chat_id': chatId,
-      'message_ids': messageIds,
-      'revoke': revoke,
-    });
+    _send({'@type': 'deleteMessages', 'chat_id': chatId, 'message_ids': messageIds, 'revoke': revoke});
     activeChatMessages.removeWhere((m) => messageIds.contains(m['id']));
     notifyListeners();
   }
 
   void pinMessage(int chatId, int messageId) {
-    _send({
-      '@type': 'pinChatMessage',
-      'chat_id': chatId,
-      'message_id': messageId,
-      'disable_notification': false,
-      'only_for_self': false,
-    });
+    _send({'@type': 'pinChatMessage', 'chat_id': chatId, 'message_id': messageId, 'disable_notification': false, 'only_for_self': false});
   }
 
   void forwardMessages(int toChatId, int fromChatId, List<int> messageIds) {
-    _send({
-      '@type': 'forwardMessages',
-      'chat_id': toChatId,
-      'from_chat_id': fromChatId,
-      'message_ids': messageIds,
-      'send_copy': false,
-      'remove_caption': false,
-    });
+    _send({'@type': 'forwardMessages', 'chat_id': toChatId, 'from_chat_id': fromChatId, 'message_ids': messageIds, 'send_copy': false, 'remove_caption': false});
   }
-
-    // Кэш реакций, чтобы они не пропадали при повторном входе в чат
-  final Map<String, List<Map<String, dynamic>>> persistentReactions = {};
 
   List<dynamic> getReactionsForMessage(Map<String, dynamic> msg) {
     final int chatId = msg['chat_id'] ?? 0;
@@ -581,6 +558,21 @@ class TelegramService extends ChangeNotifier {
         'use_default_mute_for': false,
         'mute_for': mute ? 2147483647 : 0,
       },
+    });
+  }
+
+  void updateBio(String newBio) {
+    _send({'@type': 'setBio', 'bio': newBio.trim()});
+  }
+
+  void updateUsername(String newUsername) {
+    _send({'@type': 'setUsername', 'username': newUsername.replaceAll('@', '').trim()});
+  }
+
+  void setProfilePhoto(String filePath) {
+    _send({
+      '@type': 'setProfilePhoto',
+      'photo': {'@type': 'inputChatPhotoStatic', 'photo': {'@type': 'inputFileLocal', 'path': filePath}},
     });
   }
 
