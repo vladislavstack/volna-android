@@ -348,6 +348,7 @@ class LiveVideoCircleRecorderState extends State<LiveVideoCircleRecorder> {
     widget.onCancel();
   }
 
+
   @override
   void dispose() {
     _timer?.cancel();
