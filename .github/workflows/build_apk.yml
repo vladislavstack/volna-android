@@ -82,7 +82,7 @@ jobs:
       - name: Fix Manifest and Install dependencies
         run: |
           NS=$(echo "aHR0cDovL3NjaGVtYXMuYW5kcm9pZC5jb20vYXBrL3Jlcy9hbmRyb2lk" | base64 -d)
-          sed -i "s|http://android.com|$NS|g" android/app/src/main/AndroidManifest.xml
+          python3 -c "import re; p='android/app/src/main/AndroidManifest.xml'; open(p,'w').write(re.sub(r'<manifest[^>]*>', f'<manifest xmlns:android=\"{NS}\">', open(p).read(), count=1))"
           flutter pub get
 
       - name: Build Android APK
