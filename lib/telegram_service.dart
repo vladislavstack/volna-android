@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:handy_tdlib_next/handy_tdlib_next.dart';
 import 'package:path_provider/path_provider.dart';
+import 'notification_service.dart';
 
 class TelegramService extends ChangeNotifier {
   static const int apiId = 28924286;
@@ -164,7 +165,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': Platform.operatingSystem,
-          'application_version': '3.10.0',
+          'application_version': '2.18.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -289,9 +290,28 @@ class TelegramService extends ChangeNotifier {
       notifyListeners();
     } else if (type == 'updateNewMessage') {
       final msg = u['message'] as Map<String, dynamic>;
-      if (msg['chat_id'] == activeChatId) {
+      final int cId = msg['chat_id'] as int;
+      if (cId == activeChatId) {
         activeChatMessages.insert(0, msg);
         notifyListeners();
+      } else if (msg['is_outgoing'] != true) {
+        final chatObj = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == cId, orElse: () => null);
+        final title = chatObj?['title']?.toString() ?? 'Новое сообщение';
+        final avatar = getFilePath(chatObj?['photo']?['small'] as Map<String, dynamic>?);
+        final c = msg['content'] as Map<String, dynamic>?;
+        final cType = c?['@type']?.toString() ?? '';
+        final text = cType == 'messageText'
+            ? (c?['text']?['text']?.toString() ?? 'Сообщение')
+            : (cType == 'messagePhoto'
+                ? '🖼 Фотография'
+                : (cType == 'messageVoiceNote' ? '🎤 Голосовое сообщение' : '📎 Вложение'));
+        NotificationService.showNewMessageNotification(
+          chatId: cId,
+          messageId: msg['id'] as int,
+          senderTitle: title,
+          messageText: text,
+          avatarPath: avatar,
+        );
       }
     } else if (type == 'updateMessageSendSucceeded') {
       final idx = activeChatMessages.indexWhere((m) => m['id'] == u['old_message_id']);
@@ -309,11 +329,31 @@ class TelegramService extends ChangeNotifier {
         }
       }
     } else if (type == 'updateMessageInteractionInfo') {
-      if (u['chat_id'] == activeChatId) {
-        final idx = activeChatMessages.indexWhere((m) => m['id'] == u['message_id']);
+      final int cId = u['chat_id'] ?? 0;
+      final int mId = u['message_id'] ?? 0;
+      if (cId == activeChatId) {
+        final idx = activeChatMessages.indexWhere((m) => m['id'] == mId);
         if (idx >= 0) {
           activeChatMessages[idx]['interaction_info'] = u['interaction_info'];
           notifyListeners();
+        }
+      }
+      final reactions = u['interaction_info']?['reactions']?['reactions'] as List<dynamic>? ?? [];
+      if (reactions.isNotEmpty) {
+        final lastR = reactions.last as Map<String, dynamic>;
+        if (lastR['is_chosen'] != true) {
+          final chatObj = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == cId, orElse: () => null);
+          final title = chatObj?['title']?.toString() ?? 'Пользователь';
+          final avatar = getFilePath(chatObj?['photo']?['small'] as Map<String, dynamic>?);
+          final emoji = lastR['type']?['emoji']?.toString() ?? '❤️';
+          NotificationService.showReactionNotification(
+            chatId: cId,
+            messageId: mId,
+            reactorName: title,
+            emoji: emoji,
+            originalSnippet: '',
+            avatarPath: avatar,
+          );
         }
       }
     } else if (type == 'updateDeleteMessages') {
@@ -387,9 +427,16 @@ class TelegramService extends ChangeNotifier {
   void openChat(int chatId) {
     activeChatId = chatId;
     activeChatMessages = [];
+    NotificationService.clearChatNotifications(chatId);
     notifyListeners();
     _send({'@type': 'openChat', 'chat_id': chatId});
     _send({'@type': 'getChatHistory', 'chat_id': chatId, 'from_message_id': 0, 'offset': 0, 'limit': 50, 'only_local': false});
+  }
+
+  void markChatAsRead(int chatId, int messageId) {
+    if (messageId > 0) {
+      _send({'@type': 'viewMessages', 'chat_id': chatId, 'message_ids': [messageId], 'force_read': true});
+    }
   }
 
   void closeChat() {
