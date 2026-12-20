@@ -12,9 +12,17 @@ final TelegramService tgService = TelegramService();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await tgService.init();
+  FlutterError.onError = (details) {
+    debugPrint('Volna error: ${details.exception}');
+  };
+  try {
+    await tgService.init();
+  } catch (e) {
+    debugPrint('TDLib init error: $e');
+  }
   runApp(const VolnaApp());
 }
+
 
 class VolnaApp extends StatelessWidget {
   const VolnaApp({super.key});
