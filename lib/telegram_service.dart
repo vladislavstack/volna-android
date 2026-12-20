@@ -482,55 +482,105 @@ class TelegramService extends ChangeNotifier {
     });
   }
 
-  void toggleReaction(int chatId, int messageId, String emoji, bool isChosen) {
-    // 1. Мгновенно обновляем реакцию в интерфейсе (чтобы не ждать ответа сервера)
-    final msgIdx = activeChatMessages.indexWhere((m) => m['id'] == messageId);
-    if (msgIdx >= 0) {
-      final msg = activeChatMessages[msgIdx];
-      msg['interaction_info'] ??= {'@type': 'messageInteractionInfo', 'reactions': {'@type': 'messageReactions', 'reactions': []}};
-      msg['interaction_info']['reactions'] ??= {'@type': 'messageReactions', 'reactions': []};
-      final List<dynamic> list = List<dynamic>.from(msg['interaction_info']['reactions']['reactions'] ?? []);
+    // Кэш реакций, чтобы они не пропадали при повторном входе в чат
+  final Map<String, List<Map<String, dynamic>>> persistentReactions = {};
 
-      final rIdx = list.indexWhere((r) => r['type']?['emoji'] == emoji);
-      if (isChosen) {
-        if (rIdx >= 0) {
-          final int count = (list[rIdx]['total_count'] ?? 1) - 1;
-          if (count <= 0) {
-            list.removeAt(rIdx);
-          } else {
-            list[rIdx]['total_count'] = count;
-            list[rIdx]['is_chosen'] = false;
-          }
-        }
-      } else {
-        if (rIdx >= 0) {
-          list[rIdx]['total_count'] = (list[rIdx]['total_count'] ?? 1) + 1;
-          list[rIdx]['is_chosen'] = true;
-        } else {
-          list.add({
-            '@type': 'messageReaction',
-            'type': {'@type': 'reactionTypeEmoji', 'emoji': emoji},
-            'total_count': 1,
-            'is_chosen': true,
-          });
-        }
-      }
-      msg['interaction_info']['reactions']['reactions'] = list;
-      notifyListeners();
+  List<dynamic> getReactionsForMessage(Map<String, dynamic> msg) {
+    final int chatId = msg['chat_id'] ?? 0;
+    final int msgId = msg['id'] ?? 0;
+    final key = '${chatId}_$msgId';
+    final serverReactions = msg['interaction_info']?['reactions']?['reactions'] as List<dynamic>?;
+    if (serverReactions != null && serverReactions.isNotEmpty) {
+      persistentReactions[key] = serverReactions.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      return serverReactions;
+    }
+    return persistentReactions[key] ?? [];
+  }
+
+  void toggleReaction(int chatId, int messageId, String emoji, bool isChosen) {
+    final key = '${chatId}_$messageId';
+    final msgIdx = activeChatMessages.indexWhere((m) => m['id'] == messageId);
+
+    List<Map<String, dynamic>> currentList = [];
+    if (msgIdx >= 0) {
+      final existing = getReactionsForMessage(activeChatMessages[msgIdx]);
+      currentList = existing.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } else if (persistentReactions.containsKey(key)) {
+      currentList = List<Map<String, dynamic>>.from(persistentReactions[key]!);
     }
 
-    // 2. Отправляем запрос в Telegram
+    final rIdx = currentList.indexWhere((r) => r['type']?['emoji'] == emoji);
+    if (isChosen) {
+      if (rIdx >= 0) {
+        final int count = (currentList[rIdx]['total_count'] ?? 1) - 1;
+        if (count <= 0) {
+          currentList.removeAt(rIdx);
+        } else {
+          currentList[rIdx]['total_count'] = count;
+          currentList[rIdx]['is_chosen'] = false;
+        }
+      }
+    } else {
+      if (rIdx >= 0) {
+        currentList[rIdx]['total_count'] = (currentList[rIdx]['total_count'] ?? 1) + 1;
+        currentList[rIdx]['is_chosen'] = true;
+      } else {
+        currentList.add({
+          '@type': 'messageReaction',
+          'type': {'@type': 'reactionTypeEmoji', 'emoji': emoji},
+          'total_count': 1,
+          'is_chosen': true,
+        });
+      }
+    }
+
+    persistentReactions[key] = currentList;
+    if (msgIdx >= 0) {
+      activeChatMessages[msgIdx]['interaction_info'] = {
+        '@type': 'messageInteractionInfo',
+        'reactions': {'@type': 'messageReactions', 'reactions': currentList},
+      };
+    }
+    notifyListeners();
+
     final reqType = isChosen ? 'removeMessageReaction' : 'addMessageReaction';
     _send({
       '@type': reqType,
       'chat_id': chatId,
       'message_id': messageId,
-      'reaction_type': {
-        '@type': 'reactionTypeEmoji',
-        'emoji': emoji,
-      },
+      'reaction_type': {'@type': 'reactionTypeEmoji', 'emoji': emoji},
       if (!isChosen) 'is_big': false,
       if (!isChosen) 'update_recent_reactions': true,
+    });
+  }
+
+  void clearChatHistory(int chatId, {bool revoke = false}) {
+    _send({'@type': 'deleteChatHistory', 'chat_id': chatId, 'remove_from_chat_list': false, 'revoke': revoke});
+    if (activeChatId == chatId) {
+      activeChatMessages.clear();
+      notifyListeners();
+    }
+  }
+
+  void deleteChat(int chatId) {
+    _send({'@type': 'deleteChatHistory', 'chat_id': chatId, 'remove_from_chat_list': true, 'revoke': false});
+    chats.removeWhere((c) => c['id'] == chatId);
+    notifyListeners();
+  }
+
+  void setChatAutoDelete(int chatId, int ttlSeconds) {
+    _send({'@type': 'setChatMessageAutoDeleteTime', 'chat_id': chatId, 'message_auto_delete_time': ttlSeconds});
+  }
+
+  void toggleChatMute(int chatId, bool mute) {
+    _send({
+      '@type': 'setChatNotificationSettings',
+      'chat_id': chatId,
+      'notification_settings': {
+        '@type': 'chatNotificationSettings',
+        'use_default_mute_for': false,
+        'mute_for': mute ? 2147483647 : 0,
+      },
     });
   }
 
