@@ -9,7 +9,7 @@ class MediaPickerPanel extends StatefulWidget {
   final TelegramService tgService;
   final int chatId;
   final ValueChanged<String> onEmojiSelected;
-  final ValueChanged<VolnaPostcard> onPostcardSelected;
+  final ValueChanged<PostcardItem> onPostcardSelected;
 
   const MediaPickerPanel({
     super.key,
