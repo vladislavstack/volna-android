@@ -16,20 +16,39 @@ import 'notification_service.dart';
 
 final TelegramService tgService = TelegramService();
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
   FlutterError.onError = (d) => debugPrint('Volna error: ${d.exception}');
-  try {
-    await tgService.init();
-    await NotificationService.init(tgService);
-  } catch (e) {
-    debugPrint('Init error: $e');
-  }
   runApp(const VolnaApp());
 }
 
-class VolnaApp extends StatelessWidget {
+class VolnaApp extends StatefulWidget {
   const VolnaApp({super.key});
+  @override
+  State<VolnaApp> createState() => _VolnaAppState();
+}
+
+class _VolnaAppState extends State<VolnaApp> {
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    await Future.delayed(const Duration(milliseconds: 300));
+    try {
+      await tgService.init();
+    } catch (e) {
+      debugPrint('TDLib init error: $e');
+    }
+    try {
+      await NotificationService.init(tgService);
+    } catch (e) {
+      debugPrint('Notification init error: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -46,7 +65,6 @@ class VolnaApp extends StatelessWidget {
     );
   }
 }
-
 class WinterHeaderSnow extends StatefulWidget {
   const WinterHeaderSnow({super.key});
   @override
