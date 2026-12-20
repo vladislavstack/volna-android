@@ -70,6 +70,19 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Ensure Permanent Volna Signing Keystore
+        env:
+          VOLNA_KEYSTORE_PASS: ${{ secrets.VOLNA_KEYSTORE_PASS || 'volna2026secretDkfonfofofkjfodbsoencooebfoksnodjbfiejejdofijejbdicbedhdneoobsispahsdkd' }}
+        run: |
+          if [ ! -f android/volna-release.jks ]; then
+            keytool -genkey -v -keystore android/volna-release.jks -storepass "$VOLNA_KEYSTORE_PASS" -alias volna -keypass "$VOLNA_KEYSTORE_PASS" -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Volna Messenger,O=Volna,C=RU"
+            git config user.name "Volna Release Bot"
+            git config user.email "bot@volna.app"
+            git add -f android/volna-release.jks
+            git commit -m "chore: add permanent signing keystore [skip ci]" || true
+            git push || true
+          fi
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -127,6 +140,8 @@ jobs:
           flutter pub get
 
       - name: Build Android APK
+        env:
+          VOLNA_KEYSTORE_PASS: ${{ secrets.VOLNA_KEYSTORE_PASS || 'volna2026secret' }}
         run: flutter build apk --release --build-name=${{ env.NEW_VERSION }} --build-number=${{ env.BUILD_NUMBER }}
 
       - name: Rename APK to Volna
