@@ -743,6 +743,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         final caption = content?['caption']?['text']?.toString() ?? '';
 
                         bodyWidget = Column(
+                          mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             if (photoPath != null)
@@ -785,28 +786,50 @@ class _ChatScreenState extends State<ChatScreen> {
                               },
                               child: Container(
                                 margin: const EdgeInsets.symmetric(vertical: 3),
-                                padding: const EdgeInsets.fromLTRB(12, 9, 12, 6),
-                                constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
+                                padding: const EdgeInsets.fromLTRB(13, 8, 11, 6),
+                                constraints: BoxConstraints(
+                                  maxWidth: MediaQuery.of(context).size.width * 0.78,
+                                  minWidth: 68,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: isMe ? const Color(0xFF122629) : const Color(0xFF131622),
+                                  gradient: LinearGradient(
+                                    colors: isMe
+                                        ? [const Color(0xFF102A2E), const Color(0xFF161D2E)]
+                                        : [const Color(0xFF161926), const Color(0xFF1D152B)],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
                                   borderRadius: BorderRadius.only(
                                     topLeft: const Radius.circular(18),
                                     topRight: const Radius.circular(18),
-                                    bottomLeft: Radius.circular(isMe ? 18 : 4),
-                                    bottomRight: Radius.circular(isMe ? 4 : 18),
+                                    bottomLeft: Radius.circular(isMe ? 18 : 5),
+                                    bottomRight: Radius.circular(isMe ? 5 : 18),
                                   ),
-                                  border: Border.all(color: isMe ? const Color(0xFF00F5D4).withValues(alpha: 0.65) : const Color(0xFFB5179E).withValues(alpha: 0.45)),
+                                  border: Border.all(
+                                    color: isMe
+                                        ? const Color(0xFF00F5D4).withValues(alpha: 0.55)
+                                        : const Color(0xFFB5179E).withValues(alpha: 0.45),
+                                    width: 1,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: (isMe ? const Color(0xFF00F5D4) : const Color(0xFFB5179E)).withValues(alpha: 0.08),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Align(alignment: Alignment.centerLeft, child: bodyWidget),
-                                    if (reactions.isNotEmpty) ...[
-                                      const SizedBox(height: 6),
-                                      Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: Wrap(
-                                          spacing: 6,
+                                child: IntrinsicWidth(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      bodyWidget,
+                                      if (reactions.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Wrap(
+                                          spacing: 5,
+                                          runSpacing: 4,
                                           children: reactions.map((r) {
                                             final String emoji = r['type']?['emoji']?.toString() ?? '❤️';
                                             final int count = r['total_count'] ?? 1;
@@ -825,21 +848,27 @@ class _ChatScreenState extends State<ChatScreen> {
                                             );
                                           }).toList(),
                                         ),
+                                      ],
+                                      const SizedBox(height: 3),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        mainAxisAlignment: MainAxisAlignment.end,
+                                        children: [
+                                          if (isEdited)
+                                            const Text('изм. ', style: TextStyle(fontSize: 10.5, color: Colors.white38)),
+                                          Text(timeStr, style: const TextStyle(fontSize: 10.5, color: Colors.white54)),
+                                          if (isMe) ...[
+                                            const SizedBox(width: 4),
+                                            Icon(
+                                              isRead ? Icons.done_all : Icons.done,
+                                              size: 14,
+                                              color: isRead ? const Color(0xFF00F5D4) : Colors.white54,
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ],
-                                    const SizedBox(height: 3),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (isEdited) const Text('изменено ', style: TextStyle(fontSize: 10.5, color: Colors.white38)),
-                                        Text(timeStr, style: const TextStyle(fontSize: 11, color: Colors.white54)),
-                                        if (isMe) ...[
-                                          const SizedBox(width: 4),
-                                          Icon(isRead ? Icons.done_all : Icons.done, size: 15, color: isRead ? const Color(0xFF00F5D4) : Colors.white54),
-                                        ],
-                                      ],
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -855,11 +884,7 @@ class _ChatScreenState extends State<ChatScreen> {
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 14),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF131622),
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                  border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.4)),
-                ),
+                decoration: BoxDecoration(color: const Color(0xFF131622), borderRadius: const BorderRadius.vertical(top: Radius.circular(16)), border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.4))),
                 child: Row(
                   children: [
                     Icon(_editingMessage != null ? Icons.edit : Icons.reply, color: const Color(0xFF00F5D4), size: 20),
@@ -868,27 +893,12 @@ class _ChatScreenState extends State<ChatScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            _editingMessage != null ? 'Редактирование' : 'Ответ',
-                            style: const TextStyle(color: Color(0xFF00F5D4), fontSize: 12, fontWeight: FontWeight.bold),
-                          ),
-                          Text(
-                            _getMessagePreview((_editingMessage ?? _replyingMessage)!),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white70, fontSize: 13),
-                          ),
+                          Text(_editingMessage != null ? 'Редактирование' : 'Ответ', style: const TextStyle(color: Color(0xFF00F5D4), fontSize: 12, fontWeight: FontWeight.bold)),
+                          Text(_getMessagePreview((_editingMessage ?? _replyingMessage)!), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 13)),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white54, size: 18),
-                      onPressed: () => setState(() {
-                        _replyingMessage = null;
-                        _editingMessage = null;
-                        _msgCtrl.clear();
-                      }),
-                    ),
+                    IconButton(icon: const Icon(Icons.close, color: Colors.white54, size: 18), onPressed: () => setState(() { _replyingMessage = null; _editingMessage = null; _msgCtrl.clear(); })),
                   ],
                 ),
               ),
@@ -899,49 +909,21 @@ class _ChatScreenState extends State<ChatScreen> {
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF131622),
-                        borderRadius: BorderRadius.circular(28),
-                        border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.35)),
-                      ),
+                      decoration: BoxDecoration(color: const Color(0xFF131622), borderRadius: BorderRadius.circular(28), border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.35))),
                       child: Row(
                         children: [
-                          IconButton(
-                            icon: const Icon(Icons.card_giftcard, color: Color(0xFFB5179E), size: 23),
-                            onPressed: _openPostcardPicker,
-                          ),
-                          Expanded(
-                            child: TextField(
-                              controller: _msgCtrl,
-                              style: const TextStyle(color: Colors.white, fontSize: 15.5),
-                              decoration: const InputDecoration(
-                                hintText: 'Сообщение',
-                                hintStyle: TextStyle(color: Colors.white38),
-                                border: InputBorder.none,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.attach_file, color: Colors.white60, size: 22),
-                            onPressed: _pickGalleryImage,
-                          ),
+                          IconButton(icon: const Icon(Icons.card_giftcard, color: Color(0xFFB5179E), size: 23), onPressed: _openPostcardPicker),
+                          Expanded(child: TextField(controller: _msgCtrl, style: const TextStyle(color: Colors.white, fontSize: 15.5), decoration: const InputDecoration(hintText: 'Сообщение', hintStyle: TextStyle(color: Colors.white38), border: InputBorder.none))),
+                          IconButton(icon: const Icon(Icons.attach_file, color: Colors.white60, size: 22), onPressed: _pickGalleryImage),
                         ],
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF00F5D4),
-                      shape: BoxShape.circle,
-                      boxShadow: [BoxShadow(color: const Color(0xFF00F5D4).withValues(alpha: 0.35), blurRadius: 12)],
-                    ),
+                    decoration: BoxDecoration(color: const Color(0xFF00F5D4), shape: BoxShape.circle, boxShadow: [BoxShadow(color: const Color(0xFF00F5D4).withValues(alpha: 0.35), blurRadius: 12)]),
                     child: IconButton(
-                      icon: Icon(
-                        _editingMessage != null ? Icons.check : (hasText ? Icons.send : Icons.mic_none),
-                        color: Colors.black,
-                        size: 23,
-                      ),
+                      icon: Icon(_editingMessage != null ? Icons.check : (hasText ? Icons.send : Icons.mic_none), color: Colors.black, size: 23),
                       onPressed: () {
                         if (hasText) {
                           if (_editingMessage != null) {
@@ -976,17 +958,8 @@ class FullScreenImageViewer extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        iconTheme: const IconThemeData(color: Color(0xFF00F5D4)),
-      ),
-      body: Center(
-        child: InteractiveViewer(
-          minScale: 0.8,
-          maxScale: 4.0,
-          child: Image.file(File(imagePath)),
-        ),
-      ),
+      appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Color(0xFF00F5D4))),
+      body: Center(child: InteractiveViewer(minScale: 0.8, maxScale: 4.0, child: Image.file(File(imagePath)))),
     );
   }
 }
