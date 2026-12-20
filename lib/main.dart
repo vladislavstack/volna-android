@@ -226,60 +226,30 @@ class ChatsTab extends StatelessWidget {
             final bool isRead = isOut && (lastMsg?['id'] ?? 0) <= (tgService.lastReadOutboxIds[chatId] ?? 0) && (lastMsg?['id'] ?? 0) > 0;
             final int unread = chat['unread_count'] ?? 0;
             final avatar = tgService.getFilePath(chat['photo']?['small'] as Map<String, dynamic>?);
+
             return ListTile(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => ChatScreen(chatId: chatId, chatTitle: title, avatarPath: avatar)),
-              ),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(chatId: chatId, chatTitle: title, avatarPath: avatar))),
               leading: CircleAvatar(
                 radius: 26,
                 backgroundColor: const Color(0xFFB5179E).withValues(alpha: 0.25),
                 backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
                 child: avatar == null
-                    ? Text(
-                        title.isNotEmpty ? title[0].toUpperCase() : '?',
-                        style: const TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, fontSize: 20),
-                      )
+                    ? Text(title.isNotEmpty ? title[0].toUpperCase() : '?', style: const TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, fontSize: 20))
                     : null,
               ),
               title: Row(children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                ),
-                if (isOut)
-                  Icon(
-                    isRead ? Icons.done_all : Icons.done,
-                    size: 16,
-                    color: isRead ? const Color(0xFF00F5D4) : Colors.white38,
-                  ),
+                Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
+                if (isOut) Icon(isRead ? Icons.done_all : Icons.done, size: 16, color: isRead ? const Color(0xFF00F5D4) : Colors.white38),
                 const SizedBox(width: 4),
-                Text(
-                  _fmtTime(lastMsg?['date'] as int?),
-                  style: TextStyle(fontSize: 12, color: unread > 0 ? const Color(0xFF00F5D4) : Colors.white38),
-                ),
+                Text(_fmtTime(lastMsg?['date'] as int?), style: TextStyle(fontSize: 12, color: unread > 0 ? const Color(0xFF00F5D4) : Colors.white38)),
               ]),
               subtitle: Row(children: [
-                Expanded(
-                  child: Text(
-                    '${isOut ? 'Вы: ' : ''}${_preview(lastMsg)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14, color: Colors.white60),
-                  ),
-                ),
+                Expanded(child: Text('${isOut ? 'Вы: ' : ''}${_preview(lastMsg)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, color: Colors.white60))),
                 if (unread > 0)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(color: const Color(0xFF00F5D4), borderRadius: BorderRadius.circular(12)),
-                    child: Text(
-                      '$unread',
-                      style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.bold),
-                    ),
+                    child: Text('$unread', style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.bold)),
                   ),
               ]),
             );
@@ -312,10 +282,7 @@ class ContactsTab extends StatelessWidget {
                 onTap: () async {
                   final c = await tgService.createPrivateChat(ids[i]);
                   if (context.mounted) {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => ChatScreen(chatId: c['id'] as int, chatTitle: c['title'] as String, avatarPath: avatar)),
-                    );
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(chatId: c['id'] as int, chatTitle: c['title'] as String, avatarPath: avatar)));
                   }
                 },
                 leading: CircleAvatar(
@@ -465,9 +432,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Scaffold(
       body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: _walls[_wallpaperIdx % _walls.length], begin: Alignment.topCenter, end: Alignment.bottomCenter),
-        ),
+        decoration: BoxDecoration(gradient: LinearGradient(colors: _walls[_wallpaperIdx % _walls.length], begin: Alignment.topCenter, end: Alignment.bottomCenter)),
         child: SafeArea(
           child: Stack(children: [
             Column(children: [
@@ -496,152 +461,152 @@ class _ChatScreenState extends State<ChatScreen> {
                   padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
                   child: Row(children: [
                     Container(
-                      decoration: BoxDecoration(color: const Color(0xFF131622), shape: BoxShape.circle, border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.35))),
-                      child: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context)),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PeerProfileScreen(tgService: tgService, chatId: widget.chatId, chatTitle: widget.chatTitle, avatarPath: widget.avatarPath))),
-                        child: ListenableBuilder(
-                          listenable: tgService,
-                          builder: (_, __) {
-                            final chatObj = tgService.chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
-                            final sub = tgService.getChatSubtitle(chatObj);
-                            return Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(color: const Color(0xFF131622), borderRadius: BorderRadius.circular(28), border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.35))),
-                              child: Row(children: [
-                                CircleAvatar(
-                                  radius: 19,
-                                  backgroundImage: widget.avatarPath != null ? FileImage(File(widget.avatarPath!)) : null,
-                                  child: widget.avatarPath == null ? Text(widget.chatTitle.isNotEmpty ? widget.chatTitle[0].toUpperCase() : '?') : null,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                    Text(widget.chatTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                                    if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 12, color: sub == 'в сети' ? const Color(0xFF00F5D4) : Colors.white54)),
-                                  ]),
-                                ),
-                              ]),
-                            );
-                          },
-                        ),
+                    decoration: BoxDecoration(color: const Color(0xFF131622), shape: BoxShape.circle, border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.35))),
+                    child: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context)),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PeerProfileScreen(tgService: tgService, chatId: widget.chatId, chatTitle: widget.chatTitle, avatarPath: widget.avatarPath))),
+                      child: ListenableBuilder(
+                        listenable: tgService,
+                        builder: (_, __) {
+                          final chatObj = tgService.chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
+                          final sub = tgService.getChatSubtitle(chatObj);
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(color: const Color(0xFF131622), borderRadius: BorderRadius.circular(28), border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.35))),
+                            child: Row(children: [
+                              CircleAvatar(
+                                radius: 19,
+                                backgroundImage: widget.avatarPath != null ? FileImage(File(widget.avatarPath!)) : null,
+                                child: widget.avatarPath == null ? Text(widget.chatTitle.isNotEmpty ? widget.chatTitle[0].toUpperCase() : '?') : null,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text(widget.chatTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                                  if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 12, color: sub == 'в сети' ? const Color(0xFF00F5D4) : Colors.white54)),
+                                ]),
+                              ),
+                            ]),
+                          );
+                        },
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      decoration: BoxDecoration(color: const Color(0xFF131622), borderRadius: BorderRadius.circular(28), border: Border.all(color: const Color(0xFFB5179E).withValues(alpha: 0.45))),
-                      child: Row(children: [
-                        IconButton(icon: const Icon(Icons.call_outlined, size: 20), onPressed: () {}),
-                        IconButton(
-                          icon: const Icon(Icons.more_vert, size: 20),
-                          onPressed: () => ChatFloatingMenus.showChatOptionsMenu(
-                            context: context,
-                            tgService: tgService,
-                            chatId: widget.chatId,
-                            chatTitle: widget.chatTitle,
-                            onSearchTap: () => setState(() => _isSearching = true),
-                            onWallpaperTap: () => setState(() => _wallpaperIdx++),
-                          ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    decoration: BoxDecoration(color: const Color(0xFF131622), borderRadius: BorderRadius.circular(28), border: Border.all(color: const Color(0xFFB5179E).withValues(alpha: 0.45))),
+                    child: Row(children: [
+                      IconButton(icon: const Icon(Icons.call_outlined, size: 20), onPressed: () {}),
+                      IconButton(
+                        icon: const Icon(Icons.more_vert, size: 20),
+                        onPressed: () => ChatFloatingMenus.showChatOptionsMenu(
+                          context: context,
+                          tgService: tgService,
+                          chatId: widget.chatId,
+                          chatTitle: widget.chatTitle,
+                          onSearchTap: () => setState(() => _isSearching = true),
+                          onWallpaperTap: () => setState(() => _wallpaperIdx++),
                         ),
-                      ]),
-                    ),
-                  ]),
-                ),
-              if (_sendingMedia) const LinearProgressIndicator(color: Color(0xFF00F5D4)),
-              Expanded(
-                child: ListenableBuilder(
-                  listenable: tgService,
-                  builder: (context, _) {
-                    final all = tgService.activeChatMessages;
-                    final msgs = q.isEmpty ? all : all.where((m) => _msgText(m).toLowerCase().contains(q)).toList();
-                    if (all.isEmpty) return const Center(child: CircularProgressIndicator(color: Color(0xFF00F5D4)));
-                    final lastRead = tgService.lastReadOutboxIds[widget.chatId] ?? 0;
+                      ),
+                    ]),
+                  ),
+                ]),
+              ),
+            if (_sendingMedia) const LinearProgressIndicator(color: Color(0xFF00F5D4)),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: tgService,
+                builder: (context, _) {
+                  final all = tgService.activeChatMessages;
+                  final msgs = q.isEmpty ? all : all.where((m) => _msgText(m).toLowerCase().contains(q)).toList();
+                  if (all.isEmpty) return const Center(child: CircularProgressIndicator(color: Color(0xFF00F5D4)));
+                  final lastRead = tgService.lastReadOutboxIds[widget.chatId] ?? 0;
 
-                    return ListView.builder(
-                      reverse: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      itemCount: msgs.length,
-                      itemBuilder: (context, i) {
-                        final m = msgs[i];
-                        final int msgId = m['id'] ?? 0;
-                        final bool isMe = m['is_outgoing'] == true;
-                        final bool isRead = isMe && msgId <= lastRead && msgId > 0;
-                        final int? date = m['date'] as int?;
-                        final int? prevDate = (i + 1 < msgs.length) ? (msgs[i + 1]['date'] as int?) : null;
-                        final bool showDate = (i == msgs.length - 1) || !_sameDay(date, prevDate);
-                        final content = m['content'] as Map<String, dynamic>?;
-                        final cType = content?['@type']?.toString() ?? '';
-                        final reactions = tgService.getReactionsForMessage(m);
-                        final bool isCircle = cType == 'messageVideoNote' || cType == 'messageVideo';
+                  return ListView.builder(
+                    reverse: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    itemCount: msgs.length,
+                    itemBuilder: (context, i) {
+                      final m = msgs[i];
+                      final int msgId = m['id'] ?? 0;
+                      final bool isMe = m['is_outgoing'] == true;
+                      final bool isRead = isMe && msgId <= lastRead && msgId > 0;
+                      final int? date = m['date'] as int?;
+                      final int? prevDate = (i + 1 < msgs.length) ? (msgs[i + 1]['date'] as int?) : null;
+                      final bool showDate = (i == msgs.length - 1) || !_sameDay(date, prevDate);
+                      final content = m['content'] as Map<String, dynamic>?;
+                      final cType = content?['@type']?.toString() ?? '';
+                      final reactions = tgService.getReactionsForMessage(m);
+                      final bool isCircle = cType == 'messageVideoNote' || cType == 'messageVideo';
 
-                        Widget body;
-                        if (cType == 'messagePhoto') {
-                          final sizes = content?['photo']?['sizes'] as List<dynamic>? ?? [];
-                          final path = sizes.isNotEmpty ? tgService.getFilePath((sizes.last as Map<String, dynamic>)['photo'] as Map<String, dynamic>?) : null;
-                          final cap = content?['caption']?['text']?.toString() ?? '';
-                          body = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            if (path != null)
-                              GestureDetector(
-                                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FullScreenImageViewer(imagePath: path))),
-                                child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(path), width: 230, fit: BoxFit.cover)),
-                              )
-                            else
-                              const Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()),
-                            if (cap.isNotEmpty) ...[const SizedBox(height: 6), Text(cap)],
-                          ]);
-                        } else if (cType == 'messageVoiceNote') {
-                          final path = tgService.getFilePath(content?['voice_note']?['voice'] as Map<String, dynamic>?);
-                          body = VoiceMessagePlayer(localPath: path, duration: content?['voice_note']?['duration'] as int? ?? 1);
-                        } else if (isCircle) {
-                          final vObj = (cType == 'messageVideoNote') ? (content?['video_note']) : (content?['video']);
-                          final vFile = vObj?['video'] as Map<String, dynamic>?;
-                          final path = tgService.getFilePath(vFile);
-                          final dur = vObj?['duration'] as int? ?? 1;
-                          body = VideoCirclePlayer(localPath: path, duration: dur);
-                        } else if (cType == 'messageSticker') {
-                          final path = tgService.getFilePath(content?['sticker']?['sticker'] as Map<String, dynamic>?);
-                          body = path != null ? Image.file(File(path), width: 140, height: 140) : Text(content?['sticker']?['emoji']?.toString() ?? '😊', style: const TextStyle(fontSize: 64));
-                        } else {
-                          body = Text(content?['text']?['text']?.toString() ?? '[Вложение]', style: const TextStyle(fontSize: 15));
-                        }
+                      Widget body;
+                      if (cType == 'messagePhoto') {
+                        final sizes = content?['photo']?['sizes'] as List<dynamic>? ?? [];
+                        final path = sizes.isNotEmpty ? tgService.getFilePath((sizes.last as Map<String, dynamic>)['photo'] as Map<String, dynamic>?) : null;
+                        final cap = content?['caption']?['text']?.toString() ?? '';
+                        body = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          if (path != null)
+                            GestureDetector(
+                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FullScreenImageViewer(imagePath: path))),
+                              child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(path), width: 230, fit: BoxFit.cover)),
+                            )
+                          else
+                            const Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()),
+                          if (cap.isNotEmpty) ...[const SizedBox(height: 6), Text(cap)],
+                        ]);
+                      } else if (cType == 'messageVoiceNote') {
+                        final path = tgService.getFilePath(content?['voice_note']?['voice'] as Map<String, dynamic>?);
+                        body = VoiceMessagePlayer(localPath: path, duration: content?['voice_note']?['duration'] as int? ?? 1);
+                      } else if (isCircle) {
+                        final vObj = (cType == 'messageVideoNote') ? (content?['video_note']) : (content?['video']);
+                        final vFile = vObj?['video'] as Map<String, dynamic>?;
+                        final path = tgService.getFilePath(vFile);
+                        final dur = vObj?['duration'] as int? ?? 1;
+                        body = VideoCirclePlayer(localPath: path, duration: dur);
+                      } else if (cType == 'messageSticker') {
+                        final path = tgService.getFilePath(content?['sticker']?['sticker'] as Map<String, dynamic>?);
+                        body = path != null ? Image.file(File(path), width: 140, height: 140) : Text(content?['sticker']?['emoji']?.toString() ?? '😊', style: const TextStyle(fontSize: 64));
+                      } else {
+                        body = Text(content?['text']?['text']?.toString() ?? '[Вложение]', style: const TextStyle(fontSize: 15));
+                      }
 
-                        return Column(children: [
-                          if (showDate)
-                            Container(
-                              margin: const EdgeInsets.symmetric(vertical: 10),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-                              decoration: BoxDecoration(color: const Color(0xFF131622), borderRadius: BorderRadius.circular(16)),
-                              child: Text(_fmtDate(date), style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
+                      return Column(children: [
+                        if (showDate)
+                          Container(
+                            margin: const EdgeInsets.symmetric(vertical: 10),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                            decoration: BoxDecoration(color: const Color(0xFF131622), borderRadius: BorderRadius.circular(16)),
+                            child: Text(_fmtDate(date), style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
+                          ),
+                        Align(
+                          alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                          child: GestureDetector(
+                            onTap: () => MessageActionsOverlay.show(
+                              context: context,
+                              tgService: tgService,
+                              chatId: widget.chatId,
+                              chatTitle: widget.chatTitle,
+                              message: m,
+                              isRead: isRead,
+                              onReply: () => setState(() {
+                                _editingMessage = null;
+                                _replyingMessage = m;
+                              }),
+                              onEdit: () => setState(() {
+                                _replyingMessage = null;
+                                _editingMessage = m;
+                                _msgCtrl.text = _msgText(m);
+                              }),
                             ),
-                          Align(
-                            alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                            child: GestureDetector(
-                              onTap: () => MessageActionsOverlay.show(
-                                context: context,
-                                tgService: tgService,
-                                chatId: widget.chatId,
-                                chatTitle: widget.chatTitle,
-                                message: m,
-                                isRead: isRead,
-                                onReply: () => setState(() {
-                                  _editingMessage = null;
-                                  _replyingMessage = m;
-                                }),
-                                onEdit: () => setState(() {
-                                  _replyingMessage = null;
-                                  _editingMessage = m;
-                                  _msgCtrl.text = _msgText(m);
-                                }),
-                              ),
-                              child: Container(
-                                margin: const EdgeInsets.symmetric(vertical: 3),
-                                padding: isCircle ? const EdgeInsets.all(6) : const EdgeInsets.fromLTRB(13, 8, 11, 6),
-                                constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78, minWidth: 68),
-                                decoration: isCircle
-                                    ? null
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(vertical: 3),
+                              padding: isCircle ? const EdgeInsets.all(6) : const EdgeInsets.fromLTRB(13, 8, 11, 6),
+                              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78, minWidth: 68),
+                              decoration: isCircle
+                                  ? null
                                     : BoxDecoration(
                                         gradient: LinearGradient(
                                           colors: isMe
@@ -699,9 +664,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                           if (isMe) ...[
                                             const SizedBox(width: 4),
                                             Icon(
-                                              isRead ? Icons.done_all : Icons.done,
+                                              m['is_offline_pending'] == true ? Icons.access_time : (isRead ? Icons.done_all : Icons.done),
                                               size: 14,
-                                              color: isRead ? const Color(0xFF00F5D4) : Colors.white54,
+                                              color: m['is_offline_pending'] == true ? Colors.orangeAccent : (isRead ? const Color(0xFF00F5D4) : Colors.white54),
                                             ),
                                           ],
                                         ],
@@ -805,157 +770,157 @@ class _ChatScreenState extends State<ChatScreen> {
                                   const Icon(Icons.fiber_manual_record, color: Colors.redAccent, size: 16),
                                   const SizedBox(width: 6),
                                   Text(
-                                        '0:$vSecs,$vMs',
-                                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
-                                      ),
-                                      const Spacer(),
-                                      if (_isVoiceLocked)
-                                        GestureDetector(
-                                          onTap: _cancelVoiceRecord,
-                                          child: const Text(
-                                            'Отмена',
-                                            style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, fontSize: 15),
-                                          ),
-                                        )
-                                      else
-                                        const Text('< Влево — отмена', style: TextStyle(color: Colors.white54, fontSize: 13.5)),
-                                      const Spacer(),
-                                    ],
+                                    '0:$vSecs,$vMs',
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
                                   ),
-                                )
-                              : Row(
-                                  children: [
-                                    IconButton(
-                                      icon: Icon(
-                                        _showMediaPanel ? Icons.keyboard : Icons.emoji_emotions_outlined,
-                                        color: const Color(0xFF00F5D4),
-                                        size: 23,
+                                  const Spacer(),
+                                  if (_isVoiceLocked)
+                                    GestureDetector(
+                                      onTap: _cancelVoiceRecord,
+                                      child: const Text(
+                                        'Отмена',
+                                        style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold, fontSize: 15),
                                       ),
-                                      onPressed: () => setState(() => _showMediaPanel = !_showMediaPanel),
-                                    ),
-                                    Expanded(
-                                      child: TextField(
-                                        controller: _msgCtrl,
-                                        onTap: () => setState(() => _showMediaPanel = false),
-                                        decoration: const InputDecoration(
-                                          hintText: 'Сообщение',
-                                          hintStyle: TextStyle(color: Colors.white38),
-                                          border: InputBorder.none,
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.attach_file, color: Colors.white60, size: 22),
-                                      onPressed: () => ChatFloatingMenus.showAttachmentSheet(
-                                        context: context,
-                                        onPickGallery: _pickGallery,
-                                      ),
-                                    ),
-                                  ],
+                                    )
+                                  else
+                                    const Text('< Влево — отмена', style: TextStyle(color: Colors.white54, fontSize: 13.5)),
+                                  const Spacer(),
+                                ],
+                              ),
+                            )
+                          : Row(
+                              children: [
+                                IconButton(
+                                  icon: Icon(
+                                    _showMediaPanel ? Icons.keyboard : Icons.emoji_emotions_outlined,
+                                    color: const Color(0xFF00F5D4),
+                                    size: 23,
+                                  ),
+                                  onPressed: () => setState(() => _showMediaPanel = !_showMediaPanel),
                                 ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      GestureDetector(
-                        onLongPressStart: (details) {
-                          if (hasText) return;
-                          _dragStartPos = details.globalPosition;
-                          if (_videoNoteMode) {
-                            setState(() {
-                              _isRecordingVideoCircle = true;
-                              _modeHintText = null;
-                            });
-                          } else {
-                            _startVoiceRecord();
-                          }
-                        },
-                        onLongPressMoveUpdate: (details) {
-                          if (!_isRecordingVoice || _isVoiceLocked || _dragStartPos == null) return;
-                          final dx = details.globalPosition.dx - _dragStartPos!.dx;
-                          final dy = details.globalPosition.dy - _dragStartPos!.dy;
-                          if (dx < -85) {
-                            _cancelVoiceRecord();
-                          } else if (dy < -65) {
-                            setState(() => _isVoiceLocked = true);
-                          }
-                        },
-                        onLongPressEnd: (_) {
-                          if (_isRecordingVoice && !_isVoiceLocked) {
-                            _stopAndSendVoiceRecord();
-                          }
-                        },
-                        child: Container(
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF00F5D4),
-                            shape: BoxShape.circle,
-                          ),
-                          child: IconButton(
-                            icon: Icon(
-                              _isVoiceLocked
-                                  ? Icons.send
-                                  : (_editingMessage != null
-                                      ? Icons.check
-                                      : (hasText ? Icons.send : (_videoNoteMode ? Icons.videocam_outlined : Icons.mic_none))),
-                              color: Colors.black,
+                                Expanded(
+                                  child: TextField(
+                                    controller: _msgCtrl,
+                                    onTap: () => setState(() => _showMediaPanel = false),
+                                    decoration: const InputDecoration(
+                                      hintText: 'Сообщение',
+                                      hintStyle: TextStyle(color: Colors.white38),
+                                      border: InputBorder.none,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.attach_file, color: Colors.white60, size: 22),
+                                  onPressed: () => ChatFloatingMenus.showAttachmentSheet(
+                                    context: context,
+                                    onPickGallery: _pickGallery,
+                                  ),
+                                ),
+                              ],
                             ),
-                            onPressed: () {
-                              if (_isVoiceLocked) {
-                                _stopAndSendVoiceRecord();
-                                return;
-                              }
-                              if (hasText) {
-                                if (_editingMessage != null) {
-                                  tgService.editTextMessage(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
-                                  setState(() => _editingMessage = null);
-                                } else if (_replyingMessage != null) {
-                                  tgService.sendReplyMessage(widget.chatId, _msgCtrl.text, _replyingMessage!['id'] as int);
-                                  setState(() => _replyingMessage = null);
-                                } else {
-                                  tgService.sendTextMessage(widget.chatId, _msgCtrl.text);
-                                }
-                                _msgCtrl.clear();
-                              } else {
-                                setState(() => _videoNoteMode = !_videoNoteMode);
-                                _showModeHint(_videoNoteMode
-                                    ? 'Удерживайте для записи видео. Нажмите для переключения на голосовой режим.'
-                                    : 'Удерживайте для записи звука. Нажмите для переключения на видео.');
-                              }
-                            },
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-                if (_showMediaPanel)
-                  MediaPickerPanel(
-                    tgService: tgService,
-                    chatId: widget.chatId,
-                    onEmojiSelected: (em) => _msgCtrl.text += em,
-                    onPostcardSelected: (card) async {
-                      setState(() {
-                        _showMediaPanel = false;
-                        _sendingMedia = true;
-                      });
-                      final path = await PostcardGenerator.renderToPng(card);
-                      tgService.sendPhotoMessage(widget.chatId, path, '🎁 ${card.title}');
-                      if (mounted) setState(() => _sendingMedia = false);
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onLongPressStart: (details) {
+                      if (hasText) return;
+                      _dragStartPos = details.globalPosition;
+                      if (_videoNoteMode) {
+                        setState(() {
+                          _isRecordingVideoCircle = true;
+                          _modeHintText = null;
+                        });
+                      } else {
+                        _startVoiceRecord();
+                      }
                     },
+                    onLongPressMoveUpdate: (details) {
+                      if (!_isRecordingVoice || _isVoiceLocked || _dragStartPos == null) return;
+                      final dx = details.globalPosition.dx - _dragStartPos!.dx;
+                      final dy = details.globalPosition.dy - _dragStartPos!.dy;
+                      if (dx < -85) {
+                        _cancelVoiceRecord();
+                      } else if (dy < -65) {
+                        setState(() => _isVoiceLocked = true);
+                      }
+                    },
+                    onLongPressEnd: (_) {
+                      if (_isRecordingVoice && !_isVoiceLocked) {
+                        _stopAndSendVoiceRecord();
+                      }
+                    },
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF00F5D4),
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        icon: Icon(
+                          _isVoiceLocked
+                              ? Icons.send
+                              : (_editingMessage != null
+                                  ? Icons.check
+                                  : (hasText ? Icons.send : (_videoNoteMode ? Icons.videocam_outlined : Icons.mic_none))),
+                          color: Colors.black,
+                        ),
+                        onPressed: () {
+                          if (_isVoiceLocked) {
+                            _stopAndSendVoiceRecord();
+                            return;
+                          }
+                          if (hasText) {
+                            if (_editingMessage != null) {
+                              tgService.editTextMessage(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
+                              setState(() => _editingMessage = null);
+                            } else if (_replyingMessage != null) {
+                              tgService.sendReplyMessage(widget.chatId, _msgCtrl.text, _replyingMessage!['id'] as int);
+                              setState(() => _replyingMessage = null);
+                            } else {
+                              tgService.sendTextMessage(widget.chatId, _msgCtrl.text);
+                            }
+                            _msgCtrl.clear();
+                          } else {
+                            setState(() => _videoNoteMode = !_videoNoteMode);
+                            _showModeHint(_videoNoteMode
+                                ? 'Удерживайте для записи видео. Нажмите для переключения на голосовой режим.'
+                                : 'Удерживайте для записи звука. Нажмите для переключения на видео.');
+                          }
+                        },
+                      ),
+                    ),
                   ),
-              ]),
-              if (_isRecordingVideoCircle)
-                LiveVideoCircleRecorder(
-                  onCancel: () => setState(() => _isRecordingVideoCircle = false),
-                  onFinished: (videoPath, durationSec) {
-                    setState(() => _isRecordingVideoCircle = false);
-                    tgService.sendVideoNoteMessage(widget.chatId, videoPath, durationSec);
-                  },
-                ),
-            ],
-          ),
-        ),
+                ],
+              ),
+            ),
+            if (_showMediaPanel)
+              MediaPickerPanel(
+                tgService: tgService,
+                chatId: widget.chatId,
+                onEmojiSelected: (em) => _msgCtrl.text += em,
+                onPostcardSelected: (card) async {
+                  setState(() {
+                    _showMediaPanel = false;
+                    _sendingMedia = true;
+                  });
+                  final path = await PostcardGenerator.renderToPng(card);
+                  tgService.sendPhotoMessage(widget.chatId, path, '🎁 ${card.title}');
+                  if (mounted) setState(() => _sendingMedia = false);
+                },
+              ),
+          ]),
+          if (_isRecordingVideoCircle)
+            LiveVideoCircleRecorder(
+              onCancel: () => setState(() => _isRecordingVideoCircle = false),
+              onFinished: (videoPath, durationSec) {
+                setState(() => _isRecordingVideoCircle = false);
+                tgService.sendVideoNoteMessage(widget.chatId, videoPath, durationSec);
+              },
+            ),
+        ],
       ),
-    );
+    ),
+  ),
+);
   }
 }
 
