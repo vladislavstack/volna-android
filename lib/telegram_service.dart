@@ -22,6 +22,9 @@ class TelegramService extends ChangeNotifier {
   final Map<int, Map<String, dynamic>> usersCache = {};
   final Set<int> _requestedUsers = {};
   List<int> contactUserIds = [];
+  List<Map<String, dynamic>> stickerSets = [];
+  List<Map<String, dynamic>> savedAnimations = [];
+
 
   int? activeChatId;
   List<Map<String, dynamic>> activeChatMessages = [];
