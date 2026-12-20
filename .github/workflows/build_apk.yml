@@ -72,7 +72,7 @@ jobs:
 
       - name: Ensure Permanent Volna Signing Keystore
         env:
-          VOLNA_KEYSTORE_PASS: ${{ secrets.VOLNA_KEYSTORE_PASS || 'volna2026secretDkfonfofofkjfodbsoencooebfoksnodjbfiejejdofijejbdicbedhdneoobsispahsdkd' }}
+          VOLNA_KEYSTORE_PASS: ${{ secrets.VOLNA_KEYSTORE_PASS || 'volna2026secret' }}
         run: |
           if [ ! -f android/volna-release.jks ]; then
             keytool -genkey -v -keystore android/volna-release.jks -storepass "$VOLNA_KEYSTORE_PASS" -alias volna -keypass "$VOLNA_KEYSTORE_PASS" -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Volna Messenger,O=Volna,C=RU"
@@ -113,8 +113,7 @@ jobs:
               <application
                   android:label="Volna"
                   android:name="android.app.Application"
-                  android:icon="@mipmap/ic_launcher"
-                  android:extractNativeLibs="true">
+                  android:icon="@mipmap/ic_launcher">
                   <activity
                       android:name="{pkg}.MainActivity"
                       android:exported="true"
@@ -150,7 +149,7 @@ jobs:
 
       - name: Build Android APK
         env:
-          VOLNA_KEYSTORE_PASS: ${{ secrets.VOLNA_KEYSTORE_PASS || 'volna2026secret' }}
+          VOLNA_KEYSTORE_PASS: ${{ secrets.VOLNA_KEYSTORE_PASS || 'volna2026secretDkfonfofofkjfodbsoencooebfoksnodjbfiejejdofijejbdicbedhdneoobsispahsdkd' }}
         run: flutter build apk --release --build-name=${{ env.NEW_VERSION }} --build-number=${{ env.BUILD_NUMBER }}
 
       - name: Rename APK to Volna
