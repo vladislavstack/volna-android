@@ -25,6 +25,12 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
         versionName = flutter.versionName
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     lint {
         checkReleaseBuilds = false
         abortOnError = false
