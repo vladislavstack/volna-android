@@ -140,10 +140,15 @@ class TelegramService extends ChangeNotifier {
     final type = u['@type'];
     if (type == 'updateConnectionState') {
       final st = u['state']?['@type'];
-      if (st == 'connectionStateWaitingForNetwork') connectionStatus = 'waiting_network';
-      else if (st == 'connectionStateConnecting' || st == 'connectionStateConnectingToProxy') connectionStatus = 'connecting';
-      else if (st == 'connectionStateUpdating') connectionStatus = 'updating';
-      else if (st == 'connectionStateReady') connectionStatus = 'ready';
+      if (st == 'connectionStateWaitingForNetwork') {
+        connectionStatus = 'waiting_network';
+      } else if (st == 'connectionStateConnecting' || st == 'connectionStateConnectingToProxy') {
+        connectionStatus = 'connecting';
+      } else if (st == 'connectionStateUpdating') {
+        connectionStatus = 'updating';
+      } else if (st == 'connectionStateReady') {
+        connectionStatus = 'ready';
+      }
       notifyListeners();
     } else if (type == 'updateAuthorizationState') {
       final st = u['authorization_state'];
@@ -159,34 +164,65 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': Platform.operatingSystem,
-          'application_version': '3.5.0',
+          'application_version': '2.18.0',
         });
-      } else if (stType == 'authorizationStateWaitPhoneNumber') { authState = 'wait_phone'; notifyListeners(); }
-      else if (stType == 'authorizationStateWaitEmailCode') { authState = 'wait_email_code'; emailPattern = st['code_info']?['email_address_pattern']?.toString(); notifyListeners(); }
-      else if (stType == 'authorizationStateWaitCode') { authState = 'wait_code'; notifyListeners(); }
-      else if (stType == 'authorizationStateWaitPassword') { authState = 'wait_password'; notifyListeners(); }
-      else if (stType == 'authorizationStateReady') { authState = 'ready'; notifyListeners(); loadChats(); loadMeAndContacts(); }
-      else if (stType == 'authorizationStateClosed') { chats.clear(); contactUserIds.clear(); currentUser = null; authState = 'loading'; notifyListeners(); await init(); }
+      } else if (stType == 'authorizationStateWaitPhoneNumber') {
+        authState = 'wait_phone';
+        notifyListeners();
+      } else if (stType == 'authorizationStateWaitEmailCode') {
+        authState = 'wait_email_code';
+        emailPattern = st['code_info']?['email_address_pattern']?.toString();
+        notifyListeners();
+      } else if (stType == 'authorizationStateWaitCode') {
+        authState = 'wait_code';
+        notifyListeners();
+      } else if (stType == 'authorizationStateWaitPassword') {
+        authState = 'wait_password';
+        notifyListeners();
+      } else if (stType == 'authorizationStateReady') {
+        authState = 'ready';
+        notifyListeners();
+        loadMeAndContacts();
+        loadChats();
+      } else if (stType == 'authorizationStateClosed') {
+        chats.clear();
+        contactUserIds.clear();
+        currentUser = null;
+        authState = 'loading';
+        notifyListeners();
+        await init();
+      }
     } else if (type == 'updateUser') {
       final user = u['user'] as Map<String, dynamic>;
       usersCache[user['id'] as int] = user;
-      if (currentUser != null && user['id'] == currentUser!['id']) currentUser = user;
+      if (currentUser != null && user['id'] == currentUser!['id']) {
+        currentUser = user;
+      }
       notifyListeners();
     } else if (type == 'user') {
-      currentUser = u;
       usersCache[u['id'] as int] = u;
+      if (currentUser == null || u['id'] == currentUser!['id']) {
+        currentUser = u;
+      }
       notifyListeners();
     } else if (type == 'users') {
       contactUserIds = (u['user_ids'] as List<dynamic>? ?? []).map((e) => e as int).toList();
-      for (final id in contactUserIds) { _send({'@type': 'getUser', 'user_id': id}); }
+      for (final id in contactUserIds) {
+        _send({'@type': 'getUser', 'user_id': id});
+      }
       notifyListeners();
     } else if (type == 'stickerSets') {
       stickerSets = (u['sets'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      for (final s in stickerSets.take(6)) { _send({'@type': 'getStickerSet', 'set_id': s['id']}); }
+      for (final s in stickerSets.take(6)) {
+        _send({'@type': 'getStickerSet', 'set_id': s['id']});
+      }
       notifyListeners();
     } else if (type == 'stickerSet') {
       final idx = stickerSets.indexWhere((s) => s['id'] == (u['id'] ?? 0));
-      if (idx >= 0) { stickerSets[idx]['stickers'] = u['stickers']; notifyListeners(); }
+      if (idx >= 0) {
+        stickerSets[idx]['stickers'] = u['stickers'];
+        notifyListeners();
+      }
     } else if (type == 'animations') {
       savedAnimations = (u['animations'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
       notifyListeners();
@@ -194,17 +230,28 @@ class TelegramService extends ChangeNotifier {
       final file = u['file'] as Map<String, dynamic>?;
       if (file != null && file['local']?['is_downloading_completed'] == true) {
         final String path = file['local']?['path']?.toString() ?? '';
-        if (path.isNotEmpty) { downloadedFiles[file['id'] ?? 0] = path; _downloadingIds.remove(file['id'] ?? 0); notifyListeners(); }
+        if (path.isNotEmpty) {
+          downloadedFiles[file['id'] ?? 0] = path;
+          _downloadingIds.remove(file['id'] ?? 0);
+          notifyListeners();
+        }
       }
     } else if (type == 'updateNewChat') {
       final chat = u['chat'] as Map<String, dynamic>;
       final int chatId = chat['id'] as int;
-      if (chat['last_read_outbox_message_id'] != null) lastReadOutboxIds[chatId] = chat['last_read_outbox_message_id'] as int;
+      if (chat['last_read_outbox_message_id'] != null) {
+        lastReadOutboxIds[chatId] = chat['last_read_outbox_message_id'] as int;
+      }
       final idx = chats.indexWhere((c) => c['id'] == chatId);
-      if (idx >= 0) chats[idx] = chat; else chats.add(chat);
+      if (idx >= 0) {
+        chats[idx] = chat;
+      } else {
+        chats.add(chat);
+      }
       _sortChats();
       notifyListeners();
-    } else if (type == 'updateChatLastMessage') {
+    }
+    else if (type == 'updateChatLastMessage') {
       final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
       if (idx >= 0) {
         chats[idx]['last_message'] = u['last_message'];
@@ -214,10 +261,17 @@ class TelegramService extends ChangeNotifier {
       }
     } else if (type == 'updateChatPosition') {
       final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
-      if (idx >= 0 && u['position'] != null) { chats[idx]['positions'] = [u['position']]; _sortChats(); notifyListeners(); }
+      if (idx >= 0 && u['position'] != null) {
+        chats[idx]['positions'] = [u['position']];
+        _sortChats();
+        notifyListeners();
+      }
     } else if (type == 'updateChatReadInbox') {
       final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
-      if (idx >= 0) { chats[idx]['unread_count'] = u['unread_count'] ?? 0; notifyListeners(); }
+      if (idx >= 0) {
+        chats[idx]['unread_count'] = u['unread_count'] ?? 0;
+        notifyListeners();
+      }
     } else if (type == 'chat') {
       _pendingChatCompleter?.complete({'id': u['id'], 'title': u['title'] ?? 'Чат', 'avatar': getFilePath(u['photo']?['small'])});
       _pendingChatCompleter = null;
@@ -227,7 +281,9 @@ class TelegramService extends ChangeNotifier {
     } else if (type == 'messages') {
       for (var m in (u['messages'] ?? [])) {
         final msg = m as Map<String, dynamic>;
-        if (msg['chat_id'] == activeChatId && !activeChatMessages.any((x) => x['id'] == msg['id'])) activeChatMessages.add(msg);
+        if (msg['chat_id'] == activeChatId && !activeChatMessages.any((x) => x['id'] == msg['id'])) {
+          activeChatMessages.add(msg);
+        }
       }
       activeChatMessages.sort((a, b) => (b['date'] as int).compareTo(a['date'] as int));
       notifyListeners();
@@ -319,10 +375,13 @@ class TelegramService extends ChangeNotifier {
   void loadChats() => _send({'@type': 'loadChats', 'limit': 40});
 
   void loadMeAndContacts() {
+    currentUser = null;
     _send({'@type': 'getMe'});
-    _send({'@type': 'getContacts'});
-    _send({'@type': 'getInstalledStickerSets', 'sticker_type': {'@type': 'stickerTypeRegular'}});
-    _send({'@type': 'getSavedAnimations'});
+    Future.delayed(const Duration(milliseconds: 400), () {
+      _send({'@type': 'getContacts'});
+      _send({'@type': 'getInstalledStickerSets', 'sticker_type': {'@type': 'stickerTypeRegular'}});
+      _send({'@type': 'getSavedAnimations'});
+    });
   }
 
   void openChat(int chatId) {
