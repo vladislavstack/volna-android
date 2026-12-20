@@ -39,6 +39,10 @@ dependencies:
   path_provider: ^2.1.7
   handy_tdlib_next: ^2.3.16
   image_picker: ^1.1.2
+    record: ^5.1.2
+  camera: ^0.11.0+2
+  audioplayers: ^6.1.0
+
 
 dev_dependencies:
   flutter_test:
