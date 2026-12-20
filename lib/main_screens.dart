@@ -266,7 +266,7 @@ class SettingsTab extends StatelessWidget {
                   _showInfoSheet(context, 'Папки с чатами', 'Закреплённые чаты автоматически отображаются в самом верху списка.');
                 }),
                 _settingsItem(Icons.devices_outlined, 'Устройства', 'Управление активными сеансами', Colors.orangeAccent, () {
-                  _showInfoSheet(context, 'Устройства', 'Текущая сессия: Volna Android v2.18.0.');
+                  _showInfoSheet(context, 'Устройства', 'Текущая сессия: Volna Android v2.23.0.');
                 }),
                 _settingsItem(Icons.language, 'Язык', 'Русский', Colors.purpleAccent, () {
                   _showInfoSheet(context, 'Язык интерфейса', 'Выбран язык: Русский.');
@@ -295,7 +295,7 @@ class SettingsTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          const Center(child: Text('Volna Messenger для Android v2.18.0', style: TextStyle(color: Colors.white38, fontSize: 12.5))),
+          const Center(child: Text('Volna Messenger для Android v2.23.0', style: TextStyle(color: Colors.white38, fontSize: 12.5))),
           const SizedBox(height: 12),
         ],
       );
