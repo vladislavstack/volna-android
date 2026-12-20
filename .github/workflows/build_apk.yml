@@ -91,7 +91,7 @@ jobs:
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <application
                   android:label="Volna"
-                  android:name="${{applicationName}}"
+                  android:name="io.flutter.app.FlutterApplication"
                   android:icon="@mipmap/ic_launcher">
                   <activity
                       android:name=".MainActivity"
