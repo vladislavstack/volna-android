@@ -72,7 +72,7 @@ jobs:
 
       - name: Ensure Permanent Volna Signing Keystore
         env:
-          VOLNA_KEYSTORE_PASS: ${{ secrets.VOLNA_KEYSTORE_PASS || 'volna2026secret' }}
+          VOLNA_KEYSTORE_PASS: ${{ secrets.VOLNA_KEYSTORE_PASS || 'volna2026secretDkfonfofofkjfodbsoencooebfoksnodjbfiejejdofijejbdicbedhdneoobsispahsdkd' }}
         run: |
           if [ ! -f android/volna-release.jks ]; then
             keytool -genkey -v -keystore android/volna-release.jks -storepass "$VOLNA_KEYSTORE_PASS" -alias volna -keypass "$VOLNA_KEYSTORE_PASS" -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Volna Messenger,O=Volna,C=RU"
@@ -110,6 +110,9 @@ jobs:
               <uses-permission android:name="android.permission.RECORD_AUDIO" />
               <uses-permission android:name="android.permission.CAMERA" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
               <application
                   android:label="Volna"
                   android:name="android.app.Application"
@@ -131,6 +134,11 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
                   </activity>
+                  <service
+                      android:name="com.dexterous.flutterlocalnotifications.ForegroundService"
+                      android:exported="false"
+                      android:stopWithTask="false"
+                      android:foregroundServiceType="dataSync" />
                   <meta-data
                       android:name="flutterEmbedding"
                       android:value="2" />
