@@ -760,6 +760,9 @@ class _ChatScreenState extends State<ChatScreen> {
   final ImagePicker _picker = ImagePicker();
   bool _sendingMedia = false;
 
+  Map<String, dynamic>? _replyingMessage;
+  Map<String, dynamic>? _editingMessage;
+
   static const List<String> _monthsRu = [
     '', 'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
     'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
@@ -796,6 +799,14 @@ class _ChatScreenState extends State<ChatScreen> {
     final d1 = DateTime.fromMillisecondsSinceEpoch(ts1 * 1000);
     final d2 = DateTime.fromMillisecondsSinceEpoch(ts2 * 1000);
     return d1.year == d2.year && d1.month == d2.month && d1.day == d2.day;
+  }
+
+  String _getMessagePreview(Map<String, dynamic> msg) {
+    final content = msg['content'] as Map<String, dynamic>?;
+    if (content?['@type'] == 'messageText') {
+      return content?['text']?['text']?.toString() ?? '';
+    }
+    return '[Медиафайл]';
   }
 
   Future<void> _pickGalleryImage() async {
@@ -858,6 +869,480 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasText = _msgCtrl.text.trim().isNotEmpty;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0B10),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // ПЛАВАЮЩАЯ ШАПКА ЧАТА
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+              child: Row(
+                children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF131622),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.35)),
+                    ),
+                    child: IconButton(
+                      icon: const Icon(Icons.arrow_back, color: Colors.white, size: 22),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: tgService,
+                      builder: (context, _) {
+                        final chatObj = tgService.chats.cast<Map<String, dynamic>?>().firstWhere(
+                              (c) => c?['id'] == widget.chatId,
+                              orElse: () => null,
+                            );
+                        final subtitle = tgService.getChatSubtitle(chatObj);
+                        final isOnline = subtitle == 'в сети';
+
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF131622),
+                            borderRadius: BorderRadius.circular(28),
+                            border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.35)),
+                          ),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 19,
+                                backgroundColor: const Color(0xFFB5179E).withValues(alpha: 0.3),
+                                backgroundImage: widget.avatarPath != null ? FileImage(File(widget.avatarPath!)) : null,
+                                child: widget.avatarPath == null
+                                    ? Text(widget.chatTitle.isNotEmpty ? widget.chatTitle[0].toUpperCase() : '?')
+                                    : null,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      widget.chatTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5, color: Colors.white),
+                                    ),
+                                    if (subtitle.isNotEmpty)
+                                      Text(
+                                        subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: isOnline ? const Color(0xFF00F5D4) : Colors.white54,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF131622),
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(color: const Color(0xFFB5179E).withValues(alpha: 0.45)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.call_outlined, color: Colors.white, size: 20),
+                          onPressed: () {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Голосовые звонки Volna скоро появятся')),
+                            );
+                          },
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.more_vert, color: Colors.white, size: 20),
+                          onPressed: () {},
+                        ),
+                      ],
+                     ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_sendingMedia) const LinearProgressIndicator(color: Color(0xFF00F5D4)),
+            // СПИСОК СООБЩЕНИЙ С ПАРЯЩИМ МЕНЮ И ЖИВЫМИ РЕАКЦИЯМИ
+            Expanded(
+              child: ListenableBuilder(
+                listenable: tgService,
+                builder: (context, _) {
+                  final msgs = tgService.activeChatMessages;
+                  if (msgs.isEmpty) {
+                    return const Center(
+                      child: CircularProgressIndicator(color: Color(0xFF00F5D4), strokeWidth: 3),
+                    );
+                  }
+
+                  final lastReadId = tgService.lastReadOutboxIds[widget.chatId] ?? 0;
+
+                  return ListView.builder(
+                    reverse: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    itemCount: msgs.length,
+                    itemBuilder: (context, i) {
+                      final m = msgs[i];
+                      final int msgId = m['id'] ?? 0;
+                      final bool isMe = m['is_outgoing'] == true;
+                      final bool isRead = isMe && msgId <= lastReadId && msgId > 0;
+                      final bool isEdited = (m['edit_date'] ?? 0) > 0;
+                      final int? msgDate = m['date'] as int?;
+                      final String timeStr = _formatTime(msgDate);
+
+                      final int? olderDate = (i + 1 < msgs.length) ? (msgs[i + 1]['date'] as int?) : null;
+                      final bool showDateChip = (i == msgs.length - 1) || !_isSameDay(msgDate, olderDate);
+
+                      final content = m['content'] as Map<String, dynamic>?;
+                      final type = content?['@type'];
+
+                      final List<dynamic> reactions = m['interaction_info']?['reactions']?['reactions'] as List<dynamic>? ?? [];
+
+                      Widget bodyWidget;
+                      if (type == 'messagePhoto') {
+                        final sizes = content?['photo']?['sizes'] as List<dynamic>? ?? [];
+                        final bestSize = sizes.isNotEmpty ? sizes.last as Map<String, dynamic> : null;
+                        final photoPath = tgService.getFilePath(bestSize?['photo'] as Map<String, dynamic>?);
+                        final caption = content?['caption']?['text']?.toString() ?? '';
+
+                        bodyWidget = Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (photoPath != null)
+                              GestureDetector(
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => FullScreenImageViewer(imagePath: photoPath)),
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Image.file(File(photoPath), width: 240, fit: BoxFit.cover),
+                                ),
+                              )
+                            else
+                              const Padding(
+                                padding: EdgeInsets.all(24),
+                                child: CircularProgressIndicator(color: Color(0xFF00F5D4)),
+                              ),
+                            if (caption.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text(caption, style: const TextStyle(fontSize: 14.5, color: Colors.white)),
+                            ],
+                          ],
+                        );
+                      } else {
+                        final text = content?['text']?['text']?.toString() ?? '[Вложение]';
+                        bodyWidget = Text(text, style: const TextStyle(fontSize: 15, color: Colors.white));
+                      }
+
+                      return Column(
+                        children: [
+                          if (showDateChip)
+                            Container(
+                              margin: const EdgeInsets.symmetric(vertical: 10),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF131622).withValues(alpha: 0.9),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: Colors.white12),
+                              ),
+                              child: Text(
+                                _formatDateChip(msgDate),
+                                style: const TextStyle(fontSize: 12.5, color: Colors.white70, fontWeight: FontWeight.w500),
+                              ),
+                            ),
+                          Align(
+                            alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                            child: GestureDetector(
+                              onTap: () {
+                                MessageActionsOverlay.show(
+                                  context: context,
+                                  tgService: tgService,
+                                  chatId: widget.chatId,
+                                  chatTitle: widget.chatTitle,
+                                  message: m,
+                                  isRead: isRead,
+                                  onReply: () {
+                                    setState(() {
+                                      _editingMessage = null;
+                                      _replyingMessage = m;
+                                    });
+                                  },
+                                  onEdit: () {
+                                    setState(() {
+                                      _replyingMessage = null;
+                                      _editingMessage = m;
+                                      _msgCtrl.text = _getMessagePreview(m);
+                                    });
+                                  },
+                                );
+                              },
+                              child: Container(
+                                margin: const EdgeInsets.symmetric(vertical: 3),
+                                padding: const EdgeInsets.fromLTRB(12, 9, 12, 6),
+                                constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
+                                decoration: BoxDecoration(
+                                  color: isMe ? const Color(0xFF122629) : const Color(0xFF131622),
+                                  borderRadius: BorderRadius.only(
+                                    topLeft: const Radius.circular(18),
+                                    topRight: const Radius.circular(18),
+                                    bottomLeft: Radius.circular(isMe ? 18 : 4),
+                                    bottomRight: Radius.circular(isMe ? 4 : 18),
+                                  ),
+                                  border: Border.all(
+                                    color: isMe
+                                        ? const Color(0xFF00F5D4).withValues(alpha: 0.65)
+                                        : const Color(0xFFB5179E).withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Align(alignment: Alignment.centerLeft, child: bodyWidget),
+                                    if (reactions.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          children: reactions.map((r) {
+                                            final String emoji = r['type']?['emoji']?.toString() ?? '❤️';
+                                            final int count = r['total_count'] ?? 1;
+                                            final bool chosen = r['is_chosen'] == true;
+                                            return GestureDetector(
+                                              onTap: () => tgService.toggleReaction(widget.chatId, msgId, emoji, chosen),
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                decoration: BoxDecoration(
+                                                  color: chosen
+                                                      ? const Color(0xFF00F5D4).withValues(alpha: 0.25)
+                                                      : Colors.white10,
+                                                  borderRadius: BorderRadius.circular(12),
+                                                  border: Border.all(
+                                                    color: chosen ? const Color(0xFF00F5D4) : Colors.transparent,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  '$emoji $count',
+                                                  style: const TextStyle(fontSize: 12.5, color: Colors.white),
+                                                ),
+                                                ),
+                                              ),
+                                            );
+                                          }).toList(),
+                                        ),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 3),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (isEdited) ...[
+                                          const Text('изменено ', style: TextStyle(fontSize: 10.5, color: Colors.white38)),
+                                        ],
+                                        Text(timeStr, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                                        if (isMe) ...[
+                                          const SizedBox(width: 4),
+                                          Icon(
+                                            isRead ? Icons.done_all : Icons.done,
+                                            size: 15,
+                                            color: isRead ? const Color(0xFF00F5D4) : Colors.white54,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+
+            // ПЛАШКА ОТВЕТА ИЛИ РЕДАКТИРОВАНИЯ НАД СТРОКОЙ ВВОДА
+            if (_replyingMessage != null || _editingMessage != null)
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF131622),
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                  border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _editingMessage != null ? Icons.edit : Icons.reply,
+                      color: const Color(0xFF00F5D4),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _editingMessage != null ? 'Редактирование сообщения' : 'Ответ на сообщение',
+                            style: const TextStyle(color: Color(0xFF00F5D4), fontSize: 12, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            _getMessagePreview((_editingMessage ?? _replyingMessage)!),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white70, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white54, size: 18),
+                      onPressed: () {
+                        setState(() {
+                          _replyingMessage = null;
+                          _editingMessage = null;
+                          _msgCtrl.clear();
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+
+            // НИЖНЯЯ ПЛАВАЮЩАЯ СТРОКА ВВОДА
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF131622),
+                        borderRadius: BorderRadius.circular(28),
+                        border: Border.all(color: const Color(0xFF00F5D4).withValues(alpha: 0.35)),
+                      ),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.card_giftcard, color: Color(0xFFB5179E), size: 23),
+                            onPressed: _openPostcardPicker,
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: _msgCtrl,
+                              style: const TextStyle(color: Colors.white, fontSize: 15.5),
+                              decoration: const InputDecoration(
+                                hintText: 'Сообщение',
+                                hintStyle: TextStyle(color: Colors.white38),
+                                border: InputBorder.none,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.attach_file, color: Colors.white60, size: 22),
+                            onPressed: _pickGalleryImage,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF00F5D4),
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(color: const Color(0xFF00F5D4).withValues(alpha: 0.35), blurRadius: 12),
+                      ],
+                    ),
+                    child: IconButton(
+                      icon: Icon(
+                        _editingMessage != null ? Icons.check : (hasText ? Icons.send : Icons.mic_none),
+                        color: Colors.black,
+                        size: 23,
+                      ),
+                      onPressed: () {
+                        if (hasText) {
+                          if (_editingMessage != null) {
+                            tgService.editTextMessage(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
+                            setState(() => _editingMessage = null);
+                          } else if (_replyingMessage != null) {
+                            tgService.sendReplyMessage(widget.chatId, _msgCtrl.text, _replyingMessage!['id'] as int);
+                            setState(() => _replyingMessage = null);
+                          } else {
+                            tgService.sendTextMessage(widget.chatId, _msgCtrl.text);
+                          }
+                          _msgCtrl.clear();
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Голосовые сообщения скоро появятся')),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class FullScreenImageViewer extends StatelessWidget {
+  final String imagePath;
+  const FullScreenImageViewer({super.key, required this.imagePath});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        iconTheme: const IconThemeData(color: Color(0xFF00F5D4)),
+      ),
+      body: Center(
+        child: InteractiveViewer(
+          minScale: 0.8,
+          maxScale: 4.0,
+          child: Image.file(File(imagePath)),
+        ),
+      ),
+    );
+  }
+}
 
   @override
   Widget build(BuildContext context) {
