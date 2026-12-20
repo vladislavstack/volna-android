@@ -95,7 +95,15 @@ jobs:
       - name: Fix Manifest and Install dependencies
         run: |
           python3 -c '
-          import base64
+          import base64, glob, re
+
+          pkg = "com.example.volna"
+          for kt in glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True):
+              m = re.search(r"package\s+([a-zA-Z0-9_.]+)", open(kt, encoding="utf-8").read())
+              if m:
+                  pkg = m.group(1)
+                  break
+
           ns = base64.b64decode("aHR0cDovL3NjaGVtYXMuYW5kcm9pZC5jb20vYXBrL3Jlcy9hbmRyb2lk").decode()
           xml = f"""<manifest xmlns:android="{ns}">
               <uses-permission android:name="android.permission.INTERNET" />
@@ -105,9 +113,10 @@ jobs:
               <application
                   android:label="Volna"
                   android:name="android.app.Application"
-                  android:icon="@mipmap/ic_launcher">
+                  android:icon="@mipmap/ic_launcher"
+                  android:extractNativeLibs="true">
                   <activity
-                      android:name=".MainActivity"
+                      android:name="{pkg}.MainActivity"
                       android:exported="true"
                       android:launchMode="singleTop"
                       android:taskAffinity=""
