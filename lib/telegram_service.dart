@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io'as io;
 import 'package:flutter/foundation.dart';
 import 'package:handy_tdlib_next/handy_tdlib_next.dart';
 import 'package:path_provider/path_provider.dart';
@@ -167,7 +167,7 @@ class TelegramService extends ChangeNotifier {
           'api_id': apiId,
           'api_hash': apiHash,
           'system_language_code': 'ru',
-          'device_model': Platform.operatingSystem,
+          'device_model': io.Platform.operatingSystem,
           'application_version': '3.50.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
@@ -468,7 +468,7 @@ class TelegramService extends ChangeNotifier {
   Future<void> _saveOfflineQueue() async {
     try {
       final dir = await getApplicationDocumentsDirectory();
-      final f = File('${dir.path}/volna_offline_queue.json');
+      final f = io.File('${dir.path}/volna_offline_queue.json');
       await f.writeAsString(jsonEncode(_offlineQueue));
     } catch (_) {}
   }
@@ -476,7 +476,7 @@ class TelegramService extends ChangeNotifier {
   Future<void> loadOfflineQueue() async {
     try {
       final dir = await getApplicationDocumentsDirectory();
-      final f = File('${dir.path}/volna_offline_queue.json');
+      final f = io.File('${dir.path}/volna_offline_queue.json');
       if (await f.exists()) {
         final list = jsonDecode(await f.readAsString()) as List<dynamic>;
         _offlineQueue.clear();
