@@ -5,7 +5,6 @@ import 'package:path_provider/path_provider.dart';
 import 'main.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
-import 'postcard_generator.dart';
 
 class SettingsTab extends StatefulWidget {
   const SettingsTab({super.key});
@@ -340,12 +339,10 @@ class _SettingsTabState extends State<SettingsTab> {
               const SizedBox(height: 6),
               const Text('Отправляйте фирменные открытки прямо из панели эмодзи в любом чате!', style: TextStyle(fontSize: 13, color: Colors.white60)),
               const SizedBox(height: 12),
-              ...PostcardGenerator.presets.map((card) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Text(card.emoji, style: const TextStyle(fontSize: 28)),
-                    title: Text(card.title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text(card.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  )),
+              const ListTile(leading: Text('🎉', style: TextStyle(fontSize: 28)), title: Text('С праздником!')),
+              const ListTile(leading: Text('❤️', style: TextStyle(fontSize: 28)), title: Text('Люблю тебя')),
+              const ListTile(leading: Text('🎂', style: TextStyle(fontSize: 28)), title: Text('С Днём Рождения!')),
+              const ListTile(leading: Text('✨', style: TextStyle(fontSize: 28)), title: Text('Удачи и вдохновения')),
             ],
           ),
         ),
@@ -447,7 +444,7 @@ class _SettingsTabState extends State<SettingsTab> {
                   ListTile(
                     leading: _iconBadge(Icons.card_giftcard, theme.primary),
                     title: const Text('Каталог открыток Volna', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Доступно ${PostcardGenerator.presets.length} открытки', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    subtitle: Text('Доступно 4 открытки', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
                     onTap: _openPostcardsCatalog,
                   ),
