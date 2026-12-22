@@ -1,7 +1,7 @@
 name: volna
 description: Volna Messenger for Android
 publish_to: 'none'
-version: 3.111.0+113
+version: 3.101.0+103
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -19,6 +19,8 @@ dependencies:
   flutter_local_notifications: ^18.0.1
   video_player: ^2.9.2
   url_launcher: ^6.3.1
+  file_picker: ^8.0.0+1
+  geolocator: ^13.0.1
   qr_flutter: ^4.1.0
 
 
