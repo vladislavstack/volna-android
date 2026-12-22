@@ -9,6 +9,7 @@ import 'chat_settings_screen.dart';
 import 'privacy_and_devices.dart';
 import 'notifications_settings_screen.dart';
 import 'data_storage_screen.dart';
+import 'chat_folders_screen.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
 
@@ -56,43 +57,6 @@ class _SettingsTabState extends State<SettingsTab> {
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Icon(icon, color: color, size: 20),
-    );
-  }
-
-  void _openFoldersSheet() {
-    final theme = VolnaThemeManager.instance.current;
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: theme.surfaceBg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Папки с чатами', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
-              const SizedBox(height: 8),
-              if (tgService.chatFolders.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('У вас пока нет пользовательских папок в Telegram. Создайте папку в настройках Telegram, и она появится здесь.'),
-                )
-              else
-                ...tgService.chatFolders.map((f) => ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.folder_outlined, color: theme.primary),
-                      title: Text(f['title']?.toString() ?? 'Папка'),
-                      onTap: () {
-                        tgService.selectChatFolder(f['id'] ?? 0);
-                        Navigator.pop(ctx);
-                      },
-                    )),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -222,7 +186,7 @@ class _SettingsTabState extends State<SettingsTab> {
                     title: const Text('Папки с чатами', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Сортировка чатов по папкам', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: _openFoldersSheet,
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatFoldersScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.devices_outlined, const Color(0xFFFB923C)),
