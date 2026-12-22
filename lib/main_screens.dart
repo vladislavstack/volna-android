@@ -12,6 +12,8 @@ import 'data_storage_screen.dart';
 import 'chat_folders_screen.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
+import 'settings_header_and_qr.dart';
+
 
 class SettingsTab extends StatefulWidget {
   const SettingsTab({super.key});
@@ -101,6 +103,26 @@ class _SettingsTabState extends State<SettingsTab> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
           children: [
+SafeArea(
+  bottom: false,
+  child: Row(
+    children: [
+      IconButton(
+        icon: Icon(Icons.qr_code, color: theme.primary),
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const QrProfileScreen())),
+      ),
+      const Spacer(),
+      IconButton(
+        icon: const Icon(Icons.search),
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsSearchScreen())),
+      ),
+      IconButton(
+        icon: const Icon(Icons.logout, color: Colors.redAccent),
+        onPressed: () => tgService.logOut(),
+      ),
+    ],
+  ),
+),
             Center(
               child: GestureDetector(
                 onTap: () async {
