@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'telegram_service.dart';
 import 'postcard_generator.dart';
+import 'theme_manager.dart';
 
 class ChatFloatingMenus {
   // ПАРЯЩЕЕ МЕНЮ ПО НАЖАТИЮ НА ТРИ ТОЧКИ (⋮) В ЧАТЕ
@@ -13,86 +14,52 @@ class ChatFloatingMenus {
     required VoidCallback onSearchTap,
     required VoidCallback onWallpaperTap,
   }) {
-    bool isMuted = false;
+    final theme = VolnaThemeManager.instance.current;
+    final Color textColor = theme.isDark ? Colors.white : Colors.black87;
+    final Color subColor = theme.isDark ? Colors.white54 : Colors.black45;
+    final chat = tgService.chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == chatId, orElse: () => null);
+    final dynamic mf = chat?['notification_settings']?['mute_for'] ?? 0;
+    bool muted = mf is int && mf > 0;
+
+    Widget item(String value, IconData icon, String label, {bool danger = false, bool chevron = false}) =>
+        PopupMenuItem(
+          value: value,
+          child: Row(
+            children: [
+              Icon(icon, color: danger ? Colors.redAccent : (theme.isDark ? Colors.white70 : Colors.black54), size: 22),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(label,
+                    style: TextStyle(fontSize: 15, color: danger ? Colors.redAccent : textColor)),
+              ),
+              if (chevron) Icon(Icons.chevron_right, color: subColor, size: 20),
+            ],
+          ),
+        );
 
     showMenu<String>(
       context: context,
-      color: const Color(0xFF131622),
+      color: theme.isDark ? theme.surfaceBg : Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: const Color(0xFF00F5D4).withValues(alpha: 0.4)),
+        side: BorderSide(color: theme.primary.withValues(alpha: 0.4)),
       ),
       position: const RelativeRect.fromLTRB(100, 88, 14, 0),
       items: [
-        PopupMenuItem(
-          value: 'mute',
-          child: Row(
-            children: const [
-              Icon(Icons.notifications_none, color: Colors.white, size: 22),
-              SizedBox(width: 14),
-              Expanded(child: Text('Уведомления', style: TextStyle(fontSize: 15))),
-              Icon(Icons.chevron_right, color: Colors.white54, size: 20),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'video',
-          child: Row(
-            children: const [
-              Icon(Icons.videocam_outlined, color: Colors.white, size: 22),
-              SizedBox(width: 14),
-              Text('Видеозвонок', style: TextStyle(fontSize: 15)),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'search',
-          child: Row(
-            children: const [
-              Icon(Icons.search, color: Colors.white, size: 22),
-              SizedBox(width: 14),
-              Text('Поиск', style: TextStyle(fontSize: 15)),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'wallpaper',
-          child: Row(
-            children: const [
-              Icon(Icons.wallpaper_outlined, color: Color(0xFF00F5D4), size: 22),
-              SizedBox(width: 14),
-              Text('Изменить обои', style: TextStyle(fontSize: 15)),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'clear',
-          child: Row(
-            children: const [
-              Icon(Icons.cleaning_services_outlined, color: Colors.white, size: 22),
-              SizedBox(width: 14),
-              Text('Очистить историю', style: TextStyle(fontSize: 15)),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'delete',
-          child: Row(
-            children: const [
-              Icon(Icons.delete_outline, color: Colors.redAccent, size: 22),
-              SizedBox(width: 14),
-              Text('Удалить чат', style: TextStyle(fontSize: 15, color: Colors.redAccent)),
-            ],
-          ),
-        ),
+        item('mute', muted ? Icons.notifications_off : Icons.notifications_none, muted ? 'Уведомления: выключены' : 'Уведомления: включены', chevron: true),
+        item('video', Icons.videocam_outlined, 'Видеозвонок'),
+        item('search', Icons.search, 'Поиск'),
+        item('wallpaper', Icons.wallpaper_outlined, 'Изменить обои', chevron: true),
+        item('clear', Icons.cleaning_services_outlined, 'Очистить историю'),
+        item('delete', Icons.delete_outline, 'Удалить чат', danger: true),
       ],
     ).then((val) {
       if (!context.mounted || val == null) return;
       if (val == 'mute') {
-        isMuted = !isMuted;
-        tgService.toggleChatMute(chatId, isMuted);
+        muted = !muted;
+        tgService.toggleChatMute(chatId, muted);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(isMuted ? 'Уведомления выключены' : 'Уведомления включены')),
+          SnackBar(content: Text(muted ? 'Уведомления выключены' : 'Уведомления включены')),
         );
       } else if (val == 'video') {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -114,53 +81,46 @@ class ChatFloatingMenus {
     });
   }
 
-  // НИЖНЯЯ ШТОРКА ВЛОЖЕНИЙ (ГАЛЕРЕЯ, ФАЙЛ, ГЕОПОЗИЦИЯ, КОНТАКТ, МУЗЫКА)
+  // НИЖНЯЯ ШТОРКА ВЛОЖЕНИЙ: ГАЛЕРЕЯ, ФАЙЛ, ГЕОПОЗИЦИЯ, КОНТАКТ, МУЗЫКА, ОПРОС, СТАТЬЯ
   static void showAttachmentSheet({
     required BuildContext context,
     required VoidCallback onPickGallery,
+    required VoidCallback onPickFile,
+    required VoidCallback onPickMusic,
+    required VoidCallback onSendLocation,
+    required VoidCallback onSendContact,
+    required VoidCallback onCreatePoll,
+    required VoidCallback onSendLink,
   }) {
+    final theme = VolnaThemeManager.instance.current;
+    final Color cardColor = theme.isDark ? theme.scaffoldBg : const Color(0xFFF5F7FA);
+    final Color labelColor = theme.isDark ? Colors.white : Colors.black87;
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF131622),
+      backgroundColor: theme.isDark ? theme.surfaceBg : Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: theme.isDark ? Colors.white24 : Colors.black26, borderRadius: BorderRadius.circular(2))),
             const SizedBox(height: 16),
             GridView.count(
               shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
               crossAxisCount: 3,
               mainAxisSpacing: 14,
               crossAxisSpacing: 14,
               childAspectRatio: 1.1,
               children: [
-                _attachBtn(Icons.photo_library_outlined, 'Галерея', const Color(0xFF00F5D4), () {
-                  Navigator.pop(ctx);
-                  onPickGallery();
-                }),
-                _attachBtn(Icons.insert_drive_file_outlined, 'Файл', const Color(0xFFB5179E), () {
-                  Navigator.pop(ctx);
-                  onPickGallery();
-                }),
-                _attachBtn(Icons.location_on_outlined, 'Геопозиция', Colors.greenAccent, () {
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Отправка геопозиции скоро появится')));
-                }),
-                _attachBtn(Icons.person_outline, 'Контакт', Colors.lightBlueAccent, () {
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Отправка контакта скоро появится')));
-                }),
-                _attachBtn(Icons.music_note_outlined, 'Музыка', Colors.orangeAccent, () {
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Отправка музыки скоро появится')));
-                }),
-                _attachBtn(Icons.poll_outlined, 'Опрос', Colors.purpleAccent, () {
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Создание опросов скоро появится')));
-                }),
+                _attachBtn(Icons.photo_library_outlined, 'Галерея', theme.primary, cardColor, labelColor, () { Navigator.pop(ctx); onPickGallery(); }),
+                _attachBtn(Icons.insert_drive_file_outlined, 'Файл', Colors.purpleAccent, cardColor, labelColor, () { Navigator.pop(ctx); onPickFile(); }),
+                _attachBtn(Icons.location_on_outlined, 'Геопозиция', Colors.green, cardColor, labelColor, () { Navigator.pop(ctx); onSendLocation(); }),
+                _attachBtn(Icons.person_outline, 'Контакт', Colors.lightBlueAccent, cardColor, labelColor, () { Navigator.pop(ctx); onSendContact(); }),
+                _attachBtn(Icons.music_note_outlined, 'Музыка', Colors.orangeAccent, cardColor, labelColor, () { Navigator.pop(ctx); onPickMusic(); }),
+                _attachBtn(Icons.poll_outlined, 'Опрос', Colors.pinkAccent, cardColor, labelColor, () { Navigator.pop(ctx); onCreatePoll(); }),
+                _attachBtn(Icons.link_outlined, 'Статья', Colors.cyan, cardColor, labelColor, () { Navigator.pop(ctx); onSendLink(); }),
               ],
             ),
           ],
@@ -169,13 +129,13 @@ class ChatFloatingMenus {
     );
   }
 
-  static Widget _attachBtn(IconData icon, String label, Color color, VoidCallback onTap) {
+  static Widget _attachBtn(IconData icon, String label, Color color, Color cardColor, Color labelColor, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(18),
       child: Container(
         decoration: BoxDecoration(
-          color: const Color(0xFF0A0B10),
+          color: cardColor,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: color.withValues(alpha: 0.4)),
         ),
@@ -188,7 +148,7 @@ class ChatFloatingMenus {
               child: Icon(icon, color: color, size: 24),
             ),
             const SizedBox(height: 8),
-            Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+            Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: labelColor)),
           ],
         ),
       ),
@@ -196,7 +156,6 @@ class ChatFloatingMenus {
   }
 }
 
-// ЭКРАН ПРОФИЛЯ СОБЕСЕДНИКА (ОТКРЫВАЕТСЯ ПО НАЖАТИЮ НА ШАПКУ ЧАТА)
 class PeerProfileScreen extends StatelessWidget {
   final TelegramService tgService;
   final int chatId;
