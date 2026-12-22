@@ -1,5 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider/path_provider.dart';
 import 'theme_manager.dart';
 
 class ChatAppearanceManager extends ChangeNotifier {
@@ -28,28 +30,35 @@ class ChatAppearanceManager extends ChangeNotifier {
 
   Future<void> init() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      messageFontSize = prefs.getDouble('chat_font_size') ?? 15.0;
-      bubbleRadius = prefs.getDouble('chat_bubble_radius') ?? 18.0;
-      wallpaperIndex = prefs.getInt('chat_wallpaper_idx') ?? 0;
-      threeLineChatList = prefs.getBool('chat_three_line') ?? false;
-      swipeAction = prefs.getString('chat_swipe_action') ?? 'Сменить папку';
-      inAppBrowser = prefs.getBool('chat_in_app_browser') ?? true;
-      sendByEnter = prefs.getBool('chat_send_by_enter') ?? false;
-      notifyListeners();
+      final dir = await getApplicationDocumentsDirectory();
+      final f = File('${dir.path}/volna_chat_appearance.json');
+      if (await f.exists()) {
+        final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        messageFontSize = (data['messageFontSize'] as num?)?.toDouble() ?? 15.0;
+        bubbleRadius = (data['bubbleRadius'] as num?)?.toDouble() ?? 18.0;
+        wallpaperIndex = (data['wallpaperIndex'] as int?) ?? 0;
+        threeLineChatList = data['threeLineChatList'] == true;
+        swipeAction = data['swipeAction']?.toString() ?? 'Сменить папку';
+        inAppBrowser = data['inAppBrowser'] != false;
+        sendByEnter = data['sendByEnter'] == true;
+        notifyListeners();
+      }
     } catch (_) {}
   }
 
   Future<void> _save() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setDouble('chat_font_size', messageFontSize);
-      await prefs.setDouble('chat_bubble_radius', bubbleRadius);
-      await prefs.setInt('chat_wallpaper_idx', wallpaperIndex);
-      await prefs.setBool('chat_three_line', threeLineChatList);
-      await prefs.setString('chat_swipe_action', swipeAction);
-      await prefs.setBool('chat_in_app_browser', inAppBrowser);
-      await prefs.setBool('chat_send_by_enter', sendByEnter);
+      final dir = await getApplicationDocumentsDirectory();
+      final f = File('${dir.path}/volna_chat_appearance.json');
+      await f.writeAsString(jsonEncode({
+        'messageFontSize': messageFontSize,
+        'bubbleRadius': bubbleRadius,
+        'wallpaperIndex': wallpaperIndex,
+        'threeLineChatList': threeLineChatList,
+        'swipeAction': swipeAction,
+        'inAppBrowser': inAppBrowser,
+        'sendByEnter': sendByEnter,
+      }));
     } catch (_) {}
   }
 
@@ -84,7 +93,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     'Удалить',
   ];
 
-  Widget _card(VolnaTheme theme, Widget child) {
+  Widget _card(VolnaThemeConfig theme, Widget child) {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
@@ -157,7 +166,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
             children: [
-              // 1. Размер текста + живое превью пузырей сообщений
               _card(
                 theme,
                 Column(
@@ -181,7 +189,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                       value: cfg.messageFontSize,
                       onChanged: (v) => cfg.update(() => cfg.messageFontSize = v),
                     ),
-                    // Превью диалога
                     Container(
                       margin: const EdgeInsets.symmetric(horizontal: 12),
                       padding: const EdgeInsets.all(12),
@@ -234,9 +241,8 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                                       Text('Знаешь, который час?', style: TextStyle(fontSize: cfg.messageFontSize)),
                                       const SizedBox(width: 8),
                                       Text('11:06', style: TextStyle(fontSize: 10.5, color: subColor)),
-                                    ],
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -286,8 +292,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   ],
                 ),
               ),
-
-              // 2. Цветовая тема
               _card(
                 theme,
                 Column(
@@ -379,8 +383,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   ],
                 ),
               ),
-
-              // 3. Углы блоков с сообщениями
               _card(
                 theme,
                 Column(
@@ -407,14 +409,12 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   ],
                 ),
               ),
-
-              // 4. Список чатов (Двухстрочный / Трёхстрочный)
               _card(
                 theme,
                 Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Список чатов', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 14)),
                       const SizedBox(height: 12),
@@ -465,8 +465,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   ),
                 ),
               ),
-
-              // 5. Иконка приложения
               _card(
                 theme,
                 Padding(
@@ -489,8 +487,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   ),
                 ),
               ),
-
-              // 6. Смахивание влево в списке чатов
               _card(
                 theme,
                 Padding(
@@ -521,8 +517,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   ),
                 ),
               ),
-
-              // 7. Переключатели поведения
               _card(
                 theme,
                 Column(
@@ -570,8 +564,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   ],
                 ),
               ),
-
-              // 8. Медиафайлы и звук
               _card(
                 theme,
                 Column(
@@ -622,8 +614,6 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   ],
                 ),
               ),
-
-              // 9. Прочие настройки
               _card(
                 theme,
                 Column(
@@ -672,7 +662,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     );
   }
 
-  Widget _appIconItem(VolnaTheme theme, ChatAppearanceManager cfg, int idx, String title, Color color, IconData icon) {
+  Widget _appIconItem(VolnaThemeConfig theme, ChatAppearanceManager cfg, int idx, String title, Color color, IconData icon) {
     final bool selected = cfg.appIconIndex == idx;
     return GestureDetector(
       onTap: () => cfg.update(() => cfg.appIconIndex = idx),
