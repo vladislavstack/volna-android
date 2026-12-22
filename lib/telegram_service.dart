@@ -59,6 +59,7 @@ class TelegramService extends ChangeNotifier {
   final Map<int, List<Map<String, dynamic>>> chatDocFiles = {};
   final Map<int, List<Map<String, dynamic>>> chatMediaFiles = {};
   final Map<int, Map<String, dynamic>> supergroupFullCache = {};
+  final Map<int, Map<String, dynamic>> userFullCache = {};
 
   Future<void> init() async {
     await loadOfflineQueue();
@@ -278,7 +279,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.104.0',
+          'application_version': '3.101.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -500,6 +501,18 @@ class TelegramService extends ChangeNotifier {
           final data = Map<String, dynamic>.from(u);
           data.remove('@extra');
           supergroupFullCache[sgId] = data;
+          notifyListeners();
+        }
+      }
+    } else if (type == 'userFullInfo') {
+      final String extra = u['@extra']?.toString() ?? '';
+      if (extra.startsWith('userfull_')) {
+        final int uId = int.tryParse(extra.substring(9)) ?? 0;
+        if (uId > 0) {
+          final data = Map<String, dynamic>.from(u);
+          data.remove('@type');
+          data.remove('@extra');
+          userFullCache[uId] = data;
           notifyListeners();
         }
       }
@@ -1018,6 +1031,11 @@ class TelegramService extends ChangeNotifier {
     _send({'@type': 'getSupergroupFullInfo', 'supergroup_id': sgId, '@extra': 'sgfull_$chatId'});
   }
 
+  void requestUserFullInfo(int userId) {
+    if (userId <= 0 || userFullCache.containsKey(userId)) return;
+    _send({'@type': 'getUserFullInfo', 'user_id': userId, '@extra': 'userfull_$userId'});
+  }
+
   /// Возвращает chat_id связанного чата обсуждения (для каналов) или null.
   int? getLinkedChatId(int chatId) {
     final chat = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == chatId, orElse: () => null);
@@ -1209,7 +1227,69 @@ class TelegramService extends ChangeNotifier {
           'supports_streaming': true,
         },
       });
-  Map<String, dynamic>? getReplyTarget(Map<String, dynamic> msg) {
+  void sendDocumentMessage(int chatId, String path, String fileName) => _send({
+  '@type': 'sendMessage',
+  'chat_id': chatId,
+  'input_message_content': {
+    '@type': 'inputMessageDocument',
+    'document': {'@type': 'inputFileLocal', 'path': path},
+    'caption': {'@type': 'formattedText', 'text': ''},
+  },
+});
+
+void sendAudioMessage(int chatId, String path, String title) => _send({
+  '@type': 'sendMessage',
+  'chat_id': chatId,
+  'input_message_content': {
+    '@type': 'inputMessageAudio',
+    'audio': {'@type': 'inputFileLocal', 'path': path},
+    'caption': {'@type': 'formattedText', 'text': ''},
+  },
+});
+
+void sendLocationMessage(int chatId, double latitude, double longitude) => _send({
+  '@type': 'sendMessage',
+  'chat_id': chatId,
+  'input_message_content': {
+    '@type': 'inputMessageLocation',
+    'location': {'@type': 'location', 'latitude': latitude, 'longitude': longitude},
+  },
+});
+
+void sendContactMessage(int chatId, String phone, String firstName, String lastName) => _send({
+  '@type': 'sendMessage',
+  'chat_id': chatId,
+  'input_message_content': {
+    '@type': 'inputMessageContact',
+    'contact': {
+      '@type': 'contact',
+      'phone_number': phone,
+      'first_name': firstName,
+      'last_name': lastName,
+    },
+  },
+});
+
+void sendPollMessage(int chatId, String question, List<String> options) {
+  if (question.trim().isEmpty || options.isEmpty) return;
+  _send({
+    '@type': 'sendMessage',
+    'chat_id': chatId,
+    'input_message_content': {
+      '@type': 'inputMessagePoll',
+      'question': {'@type': 'formattedText', 'text': question.trim()},
+      'options': [
+        for (final o in options)
+          if (o.trim().isNotEmpty)
+            {'@type': 'pollOption', 'text': {'@type': 'formattedText', 'text': o.trim()}}
+      ],
+      'type': {'@type': 'pollTypeRegular'},
+      'is_anonymous': true,
+    },
+  });
+}
+
+Map<String, dynamic>? getReplyTarget(Map<String, dynamic> msg) {
     final rId = msg['reply_to']?['message_id'] ?? msg['reply_to_message_id'] ?? 0;
     if (rId == 0) return null;
     return activeChatMessages.cast<Map<String, dynamic>?>().firstWhere(
