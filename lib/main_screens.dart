@@ -7,6 +7,7 @@ import 'chat_screen.dart';
 import 'account_screen.dart';
 import 'chat_settings_screen.dart';
 import 'privacy_and_devices.dart';
+import 'notifications_settings_screen.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
 
@@ -17,9 +18,6 @@ class SettingsTab extends StatefulWidget {
 }
 
 class _SettingsTabState extends State<SettingsTab> {
-  bool _notificationsEnabled = true;
-  bool _soundEnabled = true;
-  bool _vibrationEnabled = true;
   bool _autoDownloadPhotos = true;
   bool _autoDownloadVoice = true;
   String _selectedLanguage = 'Русский';
@@ -75,66 +73,6 @@ class _SettingsTabState extends State<SettingsTab> {
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Icon(icon, color: color, size: 20),
-    );
-  }
-
-  void _openNotificationsSheet() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: VolnaThemeManager.instance.current.surfaceBg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final theme = VolnaThemeManager.instance.current;
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Уведомления и звуки', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
-                  const SizedBox(height: 10),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: theme.primary,
-                    title: const Text('Уведомления о сообщениях'),
-                    value: _notificationsEnabled,
-                    onChanged: (v) {
-                      setState(() => _notificationsEnabled = v);
-                      setModalState(() {});
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: theme.primary,
-                    title: const Text('Звук уведомлений'),
-                    value: _soundEnabled,
-                    onChanged: _notificationsEnabled
-                        ? (v) {
-                            setState(() => _soundEnabled = v);
-                            setModalState(() {});
-                          }
-                        : null,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: theme.primary,
-                    title: const Text('Вибрация и счётчик'),
-                    value: _vibrationEnabled,
-                    onChanged: _notificationsEnabled
-                        ? (v) {
-                            setState(() => _vibrationEnabled = v);
-                            setModalState(() {});
-                          }
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
     );
   }
 
@@ -258,7 +196,6 @@ class _SettingsTabState extends State<SettingsTab> {
       ),
     );
   }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -342,7 +279,7 @@ class _SettingsTabState extends State<SettingsTab> {
                     title: const Text('Уведомления', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Звуки, звонки, счётчик сообщений', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: _openNotificationsSheet,
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsSettingsScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.pie_chart_outline, const Color(0xFF2DD4BF)),
