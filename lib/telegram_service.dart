@@ -19,8 +19,6 @@ class TelegramService extends ChangeNotifier {
   String? _lastPrivacyKey;
 
   String authState = 'loading';
-  // Длина кода подтверждения из authorizationStateWaitCode (обычно 5, бывает 6)
-  int codeLength = 5;
   String connectionStatus = 'connecting';
   String? errorMessage;
   String? emailPattern;
@@ -281,7 +279,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.107.0',
+          'application_version': '3.101.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -292,7 +290,6 @@ class TelegramService extends ChangeNotifier {
         notifyListeners();
       } else if (stType == 'authorizationStateWaitCode') {
         authState = 'wait_code';
-        codeLength = (st['code_info']?['type']?['length'] as num?)?.toInt() ?? 5;
         notifyListeners();
       } else if (stType == 'authorizationStateWaitPassword') {
         authState = 'wait_password';
@@ -662,7 +659,9 @@ class TelegramService extends ChangeNotifier {
     } else if (type == 'error') {
       _loadingMoreChats = false;
       final msg = u['message']?.toString() ?? '';
-      if (msg != 'Chat list is empty' && msg != 'Not Found') {
+      if (authState != 'ready' && msg == 'Unauthorized') {
+        // Шум от запросов, ушедших до завершения входа, не показываем.
+      } else if (msg != 'Chat list is empty' && msg != 'Not Found') {
         errorMessage = msg;
         notifyListeners();
       }
@@ -699,6 +698,12 @@ class TelegramService extends ChangeNotifier {
     errorMessage = null;
     notifyListeners();
     _send({'@type': 'checkAuthenticationCode', 'code': code.trim()});
+  }
+
+  void resendAuthCode() {
+    errorMessage = null;
+    notifyListeners();
+    _send({'@type': 'resendAuthenticationCode'});
   }
 
   void sendPassword(String pwd) {
