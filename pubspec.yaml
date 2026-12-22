@@ -1,7 +1,7 @@
 name: volna
 description: Volna Messenger for Android
 publish_to: 'none'
-version: 3.109.0+111
+version: 3.101.0+103
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -24,6 +24,11 @@ dependencies:
   qr_flutter: ^4.1.0
 
 
+
+dependency_overrides:
+  # file_picker подтягивает lifecycle, свежие версии требуют compileSdk 36;
+  # 2.0.24 собирается с android-34 и совместима с проектом
+  flutter_plugin_android_lifecycle: 2.0.24
 
 dev_dependencies:
   flutter_test:
