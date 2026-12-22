@@ -75,6 +75,84 @@ class _SettingsTabState extends State<SettingsTab> {
     );
   }
 
+  void _editFieldDialog(String title, String initial, void Function(String) onSave) {
+    final ctrl = TextEditingController(text: initial);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: VolnaThemeManager.instance.current.surfaceBg,
+        title: Text(title),
+        content: TextField(controller: ctrl, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: VolnaThemeManager.instance.current.primary,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () {
+              onSave(ctrl.text);
+              Navigator.pop(ctx);
+            },
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openAccountSheet() {
+    final theme = VolnaThemeManager.instance.current;
+    final u = tgService.currentUser;
+    final phone = u?['phone_number']?.toString() ?? '';
+    final username = u?['usernames']?['editable_username']?.toString() ?? '';
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: theme.surfaceBg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Аккаунт', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
+              const SizedBox(height: 10),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.phone_outlined, color: theme.primary),
+                title: Text(phone.isNotEmpty ? '+$phone' : 'Номер скрыт'),
+                subtitle: const Text('Номер телефона'),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.alternate_email, color: theme.primary),
+                title: Text(username.isNotEmpty ? '@$username' : 'Указать имя пользователя'),
+                subtitle: const Text('Имя пользователя'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _editFieldDialog('Имя пользователя', username, tgService.updateUsername);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.info_outline, color: theme.primary),
+                title: const Text('О себе'),
+                subtitle: const Text('Нажмите, чтобы изменить описание профиля'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _editFieldDialog('О себе', '', tgService.updateBio);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _openChatThemesSheet() {
     showModalBottomSheet(
       context: context,
@@ -95,7 +173,7 @@ class _SettingsTabState extends State<SettingsTab> {
                   children: [
                     Text('Настройки чатов и темы', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
                     const SizedBox(height: 6),
-                    const Text('Выберите цветовую тему оформления приложения:', style: TextStyle(fontSize: 13, color: Colors.white60)),
+                    Text('Выберите цветовую тему оформления приложения:', style: TextStyle(fontSize: 13, color: theme.isDark ? Colors.white60 : Colors.black54)),
                     const SizedBox(height: 12),
                     ...VolnaThemeManager.presets.map((preset) {
                       final bool selected = theme.id == preset.id;
@@ -107,13 +185,13 @@ class _SettingsTabState extends State<SettingsTab> {
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             gradient: LinearGradient(colors: [preset.primary, preset.secondary]),
-                            border: Border.all(color: selected ? Colors.white : Colors.transparent, width: 2.5),
+                            border: Border.all(color: selected ? (theme.isDark ? Colors.white : Colors.black) : Colors.transparent, width: 2.5),
                           ),
                         ),
                         title: Text(preset.name, style: const TextStyle(fontWeight: FontWeight.w600)),
                         trailing: selected
                             ? Icon(Icons.check_circle, color: theme.primary)
-                            : const Icon(Icons.circle_outlined, color: Colors.white24),
+                            : Icon(Icons.circle_outlined, color: theme.isDark ? Colors.white24 : Colors.black26),
                         onTap: () => tm.setTheme(preset),
                       );
                     }),
@@ -168,7 +246,6 @@ class _SettingsTabState extends State<SettingsTab> {
       ),
     );
   }
-
   void _openNotificationsSheet() {
     showModalBottomSheet(
       context: context,
@@ -337,7 +414,7 @@ class _SettingsTabState extends State<SettingsTab> {
             children: [
               Text('Каталог открыток Volna', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
               const SizedBox(height: 6),
-              const Text('Отправляйте фирменные открытки прямо из панели эмодзи в любом чате!', style: TextStyle(fontSize: 13, color: Colors.white60)),
+              Text('Отправляйте фирменные открытки прямо из панели эмодзи в любом чате!', style: TextStyle(fontSize: 13, color: theme.isDark ? Colors.white60 : Colors.black54)),
               const SizedBox(height: 12),
               const ListTile(leading: Text('🎉', style: TextStyle(fontSize: 28)), title: Text('С праздником!')),
               const ListTile(leading: Text('❤️', style: TextStyle(fontSize: 28)), title: Text('Люблю тебя')),
@@ -353,14 +430,55 @@ class _SettingsTabState extends State<SettingsTab> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: VolnaThemeManager.instance,
+      listenable: Listenable.merge([tgService, VolnaThemeManager.instance]),
       builder: (context, _) {
         final theme = VolnaThemeManager.instance.current;
         final subColor = theme.isDark ? Colors.white54 : Colors.black54;
+        final u = tgService.currentUser;
+        final name = '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'.trim();
+        final phone = u?['phone_number']?.toString() ?? '';
+        final avatar = tgService.getFilePath(u?['profile_photo']?['small'] as Map<String, dynamic>?);
 
         return ListView(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
           children: [
+            // Аватарка и имя пользователя в шапке настроек
+            Center(
+              child: GestureDetector(
+                onTap: () async {
+                  final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+                  if (img != null) tgService.setProfilePhoto(img.path);
+                },
+                child: Stack(
+                  alignment: Alignment.bottomRight,
+                  children: [
+                    CircleAvatar(
+                      radius: 46,
+                      backgroundColor: theme.secondary.withValues(alpha: 0.25),
+                      backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
+                      child: avatar == null
+                          ? Text(
+                              name.isNotEmpty ? name[0].toUpperCase() : 'V',
+                              style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold, color: theme.primary),
+                            )
+                          : null,
+                    ),
+                    CircleAvatar(
+                      radius: 15,
+                      backgroundColor: theme.primary,
+                      child: Icon(Icons.camera_alt, size: 16, color: theme.isDark ? Colors.black : Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Center(child: Text(name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+            if (phone.isNotEmpty)
+              Center(child: Text('+$phone', style: TextStyle(color: subColor, fontSize: 13.5))),
+            const SizedBox(height: 14),
+
+            // Основная карточка настроек с пунктом "Аккаунт"
             Container(
               decoration: BoxDecoration(
                 color: theme.surfaceBg,
@@ -369,6 +487,13 @@ class _SettingsTabState extends State<SettingsTab> {
               ),
               child: Column(
                 children: [
+                  ListTile(
+                    leading: _iconBadge(Icons.person_outline, const Color(0xFF0EA5E9)),
+                    title: const Text('Аккаунт', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Номер, имя пользователя, «О себе»', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: _openAccountSheet,
+                  ),
                   ListTile(
                     leading: _iconBadge(Icons.chat_bubble_outline, const Color(0xFF38BDF8)),
                     title: const Text('Настройки чатов', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
@@ -536,65 +661,65 @@ class ProfileTab extends StatelessWidget {
                     CircleAvatar(
                       radius: 17,
                       backgroundColor: theme.primary,
-                      child: const Icon(Icons.camera_alt, size: 18, color: Colors.black),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Center(child: Text(name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))),
-            if (phone.isNotEmpty)
-              Center(
-                child: Text(
-                  '+$phone',
-                  style: TextStyle(color: theme.isDark ? Colors.white60 : Colors.black54, fontSize: 14),
-                ),
-              ),
-            const SizedBox(height: 20),
-            Card(
-              color: theme.surfaceBg,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: Icon(Icons.alternate_email, color: theme.primary),
-                    title: Text(username.isNotEmpty ? '@$username' : 'Указать имя пользователя'),
-                    subtitle: const Text('Имя пользователя'),
-                    onTap: () => _editFieldDialog(context, 'Имя пользователя', username, tgService.updateUsername),
-                  ),
-                  const Divider(height: 1, indent: 56),
-                  ListTile(
-                    leading: Icon(Icons.info_outline, color: theme.primary),
-                    title: const Text('О себе'),
-                    subtitle: const Text('Нажмите, чтобы изменить описание профиля'),
-                    onTap: () => _editFieldDialog(context, 'О себе', '', tgService.updateBio),
-                  ),
-                  const Divider(height: 1, indent: 56),
-                  ListTile(
-                    leading: Icon(Icons.palette_outlined, color: theme.primary),
-                    title: const Text('Настройки и темы'),
-                    onTap: onOpenSettings,
+                    child: const Icon(Icons.camera_alt, size: 18, color: Colors.black),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.redAccent,
-                side: const BorderSide(color: Colors.redAccent),
-                padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          ),
+          const SizedBox(height: 14),
+          Center(child: Text(name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))),
+          if (phone.isNotEmpty)
+            Center(
+              child: Text(
+                '+$phone',
+                style: TextStyle(color: theme.isDark ? Colors.white60 : Colors.black54, fontSize: 14),
               ),
-              icon: const Icon(Icons.logout),
-              label: const Text('Выйти из аккаунта', style: TextStyle(fontWeight: FontWeight.bold)),
-              onPressed: () => tgService.logOut(),
             ),
-          ],
-        );
-      },
-    );
+          const SizedBox(height: 20),
+          Card(
+            color: theme.surfaceBg,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(Icons.alternate_email, color: theme.primary),
+                  title: Text(username.isNotEmpty ? '@$username' : 'Указать имя пользователя'),
+                  subtitle: const Text('Имя пользователя'),
+                  onTap: () => _editFieldDialog(context, 'Имя пользователя', username, tgService.updateUsername),
+                ),
+                const Divider(height: 1, indent: 56),
+                ListTile(
+                  leading: Icon(Icons.info_outline, color: theme.primary),
+                  title: const Text('О себе'),
+                  subtitle: const Text('Нажмите, чтобы изменить описание профиля'),
+                  onTap: () => _editFieldDialog(context, 'О себе', '', tgService.updateBio),
+                ),
+                const Divider(height: 1, indent: 56),
+                ListTile(
+                  leading: Icon(Icons.palette_outlined, color: theme.primary),
+                  title: const Text('Настройки и темы'),
+                  onTap: onOpenSettings,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.redAccent,
+              side: const BorderSide(color: Colors.redAccent),
+              padding: const EdgeInsets.symmetric(vertical: 13),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            ),
+            icon: const Icon(Icons.logout),
+            label: const Text('Выйти из аккаунта', style: TextStyle(fontWeight: FontWeight.bold)),
+            onPressed: () => tgService.logOut(),
+          ),
+        ],
+      );
+    },
+  );
   }
 }
 
