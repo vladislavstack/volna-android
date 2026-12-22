@@ -862,6 +862,23 @@ class TelegramService extends ChangeNotifier {
         },
       });
 
+  void updateName(String firstName, String lastName) => _send({
+        '@type': 'setName',
+        'first_name': firstName.trim(),
+        'last_name': lastName.trim(),
+      });
+
+  void setBirthdate(int day, int month, int year) => _send({
+        '@type': 'setBirthdate',
+        'birthdate': {'@type': 'birthdate', 'day': day, 'month': month, 'year': year},
+      });
+
+  void setPersonalChannel(int chatId) => _send({
+        '@type': 'setPersonalChat',
+        'chat_id': chatId,
+      });
+
+
   void updateBio(String bio) => _send({'@type': 'setBio', 'bio': bio.trim()});
   void updateUsername(String u) => _send({'@type': 'setUsername', 'username': u.replaceAll('@', '').trim()});
   void setProfilePhoto(String path) => _send({
