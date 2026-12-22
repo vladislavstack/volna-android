@@ -1,7 +1,3 @@
-
-class TelegramService extends ChangeNotifier {
-  static const int apiId = 28924286;
-  static const String apiHash = '45134d88df44dcd9b5969dd50408f42c';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
@@ -11,8 +7,8 @@ import 'package:path_provider/path_provider.dart';
 import 'notification_service.dart';
 
 class TelegramService extends ChangeNotifier {
-  static const int apiId = 12345678;
-  static const String apiHash = 'вставьте_ваш_api_hash_сюда';
+  static const int apiId = 28924286;
+  static const String apiHash = '45134d88df44dcd9b5969dd50408f42c';
 
   int? _clientId;
   Timer? _pollingTimer;
