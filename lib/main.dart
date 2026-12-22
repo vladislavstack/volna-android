@@ -230,7 +230,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           ProfileTab(onOpenSettings: () => setState(() => _idx = 2)),
         ];
         return Scaffold(
-          appBar: AppBar(
+          appBar: _idx == 2 ? null : AppBar(
             backgroundColor: theme.scaffoldBg,
             flexibleSpace: const WinterHeaderSnow(),
             title: const AnimatedConnectionTitle(),
