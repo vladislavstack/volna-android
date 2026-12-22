@@ -54,6 +54,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     tgService.requestChatDocuments(widget.chatId);
     tgService.requestChatMedia(widget.chatId);
     if (_typeName == 'chatTypeSupergroup') tgService.requestSupergroupFull(widget.chatId);
+    if (_isPrivate) tgService.requestUserFullInfo(((_chat?['type']?['user_id'] ?? 0) as int));
   }
 
   void _soon(String text) {
@@ -188,6 +189,18 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
             () => _soon('Истории Volna появятся в ближайших обновлениях')),
       ];
     }
+    if (_isPrivate) {
+      return [
+        _headerButton(VolnaThemeManager.instance.current, Icons.chat_bubble_outline, 'Чат',
+            () => Navigator.pop(context)),
+        _headerButton(VolnaThemeManager.instance.current, _muted ? Icons.notifications_off : Icons.notifications_active,
+            'Звук', _toggleMute),
+        _headerButton(VolnaThemeManager.instance.current, Icons.call, 'Звонок',
+            () => _soon('Звонки Volna скоро откроются')),
+        _headerButton(VolnaThemeManager.instance.current, Icons.videocam_outlined, 'Видео',
+            () => _soon('Видеозвонки Volna скоро откроются')),
+      ];
+    }
     return [
       _headerButton(VolnaThemeManager.instance.current, Icons.call, 'Звонок',
           () => _soon('Звонки Volna скоро откроются')),
@@ -295,6 +308,23 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   Widget _buildInfoCard(VolnaThemePreset theme) {
     final cardColor = theme.isDark ? theme.surfaceBg : Colors.white;
     if (_isPrivate) {
+      final int uid = ((_chat?['type']?['user_id'] ?? 0) as int);
+      final user = tgService.usersCache[uid];
+      final full = tgService.userFullCache[uid];
+      final String phone = (user?['phone_number']?.toString() ?? '');
+      final String bio = (full?['bio']?.toString() ?? '');
+      final dynamic bd = full?['birthdate'];
+      String? bdText;
+      if (bd is Map<String, dynamic>) {
+        final int day = (bd['day'] ?? 0) as int;
+        final int mon = (bd['month'] ?? 0) as int;
+        final int year = (bd['year'] ?? 0) as int;
+        if (day > 0 && mon > 0 && year > 0) {
+          const months = ['', 'янв.', 'февр.', 'марта', 'апр.', 'мая', 'июня', 'июля', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
+          bdText = '$day ${months[mon]} $year';
+        }
+      }
+      final Color dividerColor = theme.isDark ? Colors.white12 : Colors.black12;
       return Container(
         margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
@@ -304,9 +334,21 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         ),
         child: Column(
           children: [
+            if (phone.isNotEmpty) ...[
+              _infoRow(theme, Icons.phone_outlined, phone.startsWith('+') ? phone : '+$phone'),
+              Divider(height: 1, color: dividerColor, indent: 60),
+            ],
+            if (bio.isNotEmpty) ...[
+              _infoRow(theme, Icons.info_outline, bio),
+              Divider(height: 1, color: dividerColor, indent: 60),
+            ],
+            if (bdText != null) ...[
+              _infoRow(theme, Icons.cake_outlined, bdText),
+              Divider(height: 1, color: dividerColor, indent: 60),
+            ],
             _infoRow(theme, Icons.photo_library_outlined, 'Медиа',
                 onTap: () => setState(() => _tab = 'media')),
-            Divider(height: 1, color: theme.isDark ? Colors.white12 : Colors.black12, indent: 60),
+            Divider(height: 1, color: dividerColor, indent: 60),
             _infoRow(theme, Icons.folder_outlined, 'Файлы',
                 onTap: () => setState(() => _tab = 'files')),
           ],
@@ -797,4 +839,4 @@ class ProfileImageViewer extends StatelessWidget {
       body: Center(child: InteractiveViewer(child: Image.file(File(imagePath)))),
     );
   }
-} 
+}
