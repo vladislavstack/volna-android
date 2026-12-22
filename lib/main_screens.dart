@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'main.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
+import 'chat_screen.dart';
 
 class SettingsTab extends StatefulWidget {
   const SettingsTab({super.key});
