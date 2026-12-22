@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'main.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
+import 'postcard_generator.dart';
 
 class SettingsTab extends StatefulWidget {
   const SettingsTab({super.key});
@@ -19,7 +20,7 @@ class _SettingsTabState extends State<SettingsTab> {
   bool _autoDownloadPhotos = true;
   bool _autoDownloadVoice = true;
   bool _showOnlineStatus = true;
-  double _messageFontSize = 15.0;
+  String _selectedLanguage = 'Русский';
   String _cacheSizeText = 'Подсчёт...';
 
   @override
@@ -57,11 +58,299 @@ class _SettingsTabState extends State<SettingsTab> {
       tgService.downloadedFiles.clear();
       await _calcCacheSize();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Кэш медиафайлов очищен')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Кэш медиафайлов очищен')));
       }
     } catch (_) {}
+  }
+
+  Widget _iconBadge(IconData icon, Color color) {
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        shape: BoxShape.circle,
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Icon(icon, color: color, size: 20),
+    );
+  }
+
+  void _openChatThemesSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: VolnaThemeManager.instance.current.surfaceBg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) {
+        return ListenableBuilder(
+          listenable: VolnaThemeManager.instance,
+          builder: (ctx, __) {
+            final tm = VolnaThemeManager.instance;
+            final theme = tm.current;
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Настройки чатов и темы', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
+                    const SizedBox(height: 6),
+                    const Text('Выберите цветовую тему оформления приложения:', style: TextStyle(fontSize: 13, color: Colors.white60)),
+                    const SizedBox(height: 12),
+                    ...VolnaThemeManager.presets.map((preset) {
+                      final bool selected = theme.id == preset.id;
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(colors: [preset.primary, preset.secondary]),
+                            border: Border.all(color: selected ? Colors.white : Colors.transparent, width: 2.5),
+                          ),
+                        ),
+                        title: Text(preset.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        trailing: selected
+                            ? Icon(Icons.check_circle, color: theme.primary)
+                            : const Icon(Icons.circle_outlined, color: Colors.white24),
+                        onTap: () => tm.setTheme(preset),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _openPrivacySheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: VolnaThemeManager.instance.current.surfaceBg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final theme = VolnaThemeManager.instance.current;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Конфиденциальность', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: theme.primary,
+                    title: const Text('Показывать время захода и «в сети»'),
+                    value: _showOnlineStatus,
+                    onChanged: (v) {
+                      setState(() => _showOnlineStatus = v);
+                      setModalState(() {});
+                    },
+                  ),
+                  const ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.key_outlined),
+                    title: Text('Ключи доступа и облачный пароль'),
+                    subtitle: Text('Защищено шифрованием Telegram MTProto'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openNotificationsSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: VolnaThemeManager.instance.current.surfaceBg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final theme = VolnaThemeManager.instance.current;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Уведомления и звуки', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: theme.primary,
+                    title: const Text('Уведомления о сообщениях'),
+                    value: _notificationsEnabled,
+                    onChanged: (v) {
+                      setState(() => _notificationsEnabled = v);
+                      setModalState(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: theme.primary,
+                    title: const Text('Звук уведомлений'),
+                    value: _soundEnabled,
+                    onChanged: _notificationsEnabled
+                        ? (v) {
+                            setState(() => _soundEnabled = v);
+                            setModalState(() {});
+                          }
+                        : null,
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: theme.primary,
+                    title: const Text('Вибрация и счётчик'),
+                    value: _vibrationEnabled,
+                    onChanged: _notificationsEnabled
+                        ? (v) {
+                            setState(() => _vibrationEnabled = v);
+                            setModalState(() {});
+                          }
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openDataSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: VolnaThemeManager.instance.current.surfaceBg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final theme = VolnaThemeManager.instance.current;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Данные и память', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: theme.primary,
+                    title: const Text('Автозагрузка фотографий'),
+                    value: _autoDownloadPhotos,
+                    onChanged: (v) {
+                      setState(() => _autoDownloadPhotos = v);
+                      setModalState(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: theme.primary,
+                    title: const Text('Автозагрузка голосовых и кружочков'),
+                    value: _autoDownloadVoice,
+                    onChanged: (v) {
+                      setState(() => _autoDownloadVoice = v);
+                      setModalState(() {});
+                    },
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.cleaning_services_outlined, color: Colors.orangeAccent),
+                    title: const Text('Очистить кэш медиафайлов'),
+                    subtitle: Text('Занято: $_cacheSizeText'),
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      await _clearCache();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openFoldersSheet() {
+    final theme = VolnaThemeManager.instance.current;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: theme.surfaceBg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Папки с чатами', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
+              const SizedBox(height: 8),
+              if (tgService.chatFolders.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('У вас пока нет пользовательских папок в Telegram. Создайте папку в настройках Telegram, и она появится здесь.'),
+                )
+              else
+                ...tgService.chatFolders.map((f) => ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.folder_outlined, color: theme.primary),
+                      title: Text(f['title']?.toString() ?? 'Папка'),
+                      onTap: () {
+                        tgService.selectChatFolder(f['id'] ?? 0);
+                        Navigator.pop(ctx);
+                      },
+                    )),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openPostcardsCatalog() {
+    final theme = VolnaThemeManager.instance.current;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: theme.surfaceBg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Каталог открыток Volna', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
+              const SizedBox(height: 6),
+              const Text('Отправляйте фирменные открытки прямо из панели эмодзи в любом чате!', style: TextStyle(fontSize: 13, color: Colors.white60)),
+              const SizedBox(height: 12),
+              ...PostcardGenerator.presets.map((card) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Text(card.emoji, style: const TextStyle(fontSize: 28)),
+                    title: Text(card.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(card.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  )),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -69,180 +358,110 @@ class _SettingsTabState extends State<SettingsTab> {
     return ListenableBuilder(
       listenable: VolnaThemeManager.instance,
       builder: (context, _) {
-        final tm = VolnaThemeManager.instance;
-        final theme = tm.current;
+        final theme = VolnaThemeManager.instance.current;
+        final subColor = theme.isDark ? Colors.white54 : Colors.black54;
 
         return ListView(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
           children: [
-            Card(
-              color: theme.surfaceBg,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: BorderSide(color: theme.primary.withValues(alpha: 0.3)),
+            Container(
+              decoration: BoxDecoration(
+                color: theme.surfaceBg,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: theme.isDark ? Colors.white10 : Colors.black12),
               ),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.palette_outlined, color: theme.primary),
-                        const SizedBox(width: 10),
-                        const Text('Тема оформления', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                      ],
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: _iconBadge(Icons.chat_bubble_outline, const Color(0xFF38BDF8)),
+                    title: const Text('Настройки чатов', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Обои, неоновый режим, тема: ${theme.name}', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: _openChatThemesSheet,
+                  ),
+                  ListTile(
+                    leading: _iconBadge(Icons.lock_outline, const Color(0xFF34D399)),
+                    title: const Text('Конфиденциальность', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Время захода, устройства, ключи доступа', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: _openPrivacySheet,
+                  ),
+                  ListTile(
+                    leading: _iconBadge(Icons.notifications_none, const Color(0xFFFB7185)),
+                    title: const Text('Уведомления', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Звуки, звонки, счётчик сообщений', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: _openNotificationsSheet,
+                  ),
+                  ListTile(
+                    leading: _iconBadge(Icons.pie_chart_outline, const Color(0xFF2DD4BF)),
+                    title: const Text('Данные и память', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Настройки загрузки медиафайлов ($_cacheSizeText)', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: _openDataSheet,
+                  ),
+                  ListTile(
+                    leading: _iconBadge(Icons.folder_outlined, const Color(0xFFFACC15)),
+                    title: const Text('Папки с чатами', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Сортировка чатов по папкам', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: _openFoldersSheet,
+                  ),
+                  ListTile(
+                    leading: _iconBadge(Icons.devices_outlined, const Color(0xFFFB923C)),
+                    title: const Text('Устройства', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Управление активными сеансами', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Активный сеанс: Volna Android (TDLib)')),
                     ),
-                    const SizedBox(height: 10),
-                    ...VolnaThemeManager.presets.map((preset) {
-                      final bool selected = theme.id == preset.id;
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: LinearGradient(colors: [preset.primary, preset.secondary]),
-                            border: Border.all(
-                              color: selected ? (theme.isDark ? Colors.white : Colors.black) : Colors.transparent,
-                              width: 2.5,
-                            ),
-                          ),
-                        ),
-                        title: Text(preset.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        trailing: selected
-                            ? Icon(Icons.check_circle, color: theme.primary)
-                            : Icon(Icons.circle_outlined, color: theme.isDark ? Colors.white24 : Colors.black26),
-                        onTap: () => tm.setTheme(preset),
-                      );
-                    }),
-                  ],
+                  ),
+                  ListTile(
+                    leading: _iconBadge(Icons.language, const Color(0xFFC084FC)),
+                    title: const Text('Язык', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text(_selectedLanguage, style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: () => setState(() => _selectedLanguage = _selectedLanguage == 'Русский' ? 'English' : 'Русский'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              decoration: BoxDecoration(
+                color: theme.surfaceBg,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: theme.primary.withValues(alpha: 0.45)),
+              ),
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: _iconBadge(Icons.star_border, const Color(0xFFD946EF)),
+                    title: const Text('Подписка Volna+', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Оплата подписки скоро откроется', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Volna+ скоро станет доступна для всех пользователей')),
+                    ),
+                  ),
+                  ListTile(
+                    leading: _iconBadge(Icons.card_giftcard, theme.primary),
+                    title: const Text('Каталог открыток Volna', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Доступно ${PostcardGenerator.presets.length} открытки', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: _openPostcardsCatalog,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            GestureDetector(
+              onTap: () => VolnaUpdater.checkForUpdates(context, showNoUpdatesToast: true),
+              child: Center(
+                child: Text(
+                  'Volna Messenger для Android v${VolnaUpdater.currentVersion}',
+                  style: TextStyle(color: subColor, fontSize: 13),
                 ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Card(
-              color: theme.surfaceBg,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                    child: Text('Уведомления и звуки', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 13)),
-                  ),
-                  SwitchListTile(
-                    activeColor: theme.primary,
-                    secondary: Icon(Icons.notifications_active_outlined, color: theme.primary),
-                    title: const Text('Уведомления о сообщениях'),
-                    subtitle: const Text('Всплывающие баннеры и быстрый ответ'),
-                    value: _notificationsEnabled,
-                    onChanged: (v) => setState(() => _notificationsEnabled = v),
-                  ),
-                  SwitchListTile(
-                    activeColor: theme.primary,
-                    secondary: Icon(Icons.volume_up_outlined, color: theme.primary),
-                    title: const Text('Звук уведомлений'),
-                    value: _soundEnabled,
-                    onChanged: _notificationsEnabled ? (v) => setState(() => _soundEnabled = v) : null,
-                  ),
-                  SwitchListTile(
-                    activeColor: theme.primary,
-                    secondary: Icon(Icons.vibration, color: theme.primary),
-                    title: const Text('Вибрация'),
-                    value: _vibrationEnabled,
-                    onChanged: _notificationsEnabled ? (v) => setState(() => _vibrationEnabled = v) : null,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Card(
-              color: theme.surfaceBg,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                    child: Text('Чаты и внешний вид', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 13)),
-                  ),
-                  ListTile(
-                    leading: Icon(Icons.text_fields, color: theme.primary),
-                    title: Text('Размер текста сообщений: ${_messageFontSize.toInt()}'),
-                    subtitle: Slider(
-                      activeColor: theme.primary,
-                      min: 12,
-                      max: 22,
-                      divisions: 10,
-                      value: _messageFontSize,
-                      onChanged: (v) => setState(() => _messageFontSize = v),
-                    ),
-                  ),
-                  SwitchListTile(
-                    activeColor: theme.primary,
-                    secondary: Icon(Icons.visibility_outlined, color: theme.primary),
-                    title: const Text('Показывать статус «в сети»'),
-                    value: _showOnlineStatus,
-                    onChanged: (v) => setState(() => _showOnlineStatus = v),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Card(
-              color: theme.surfaceBg,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                    child: Text('Данные и память', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 13)),
-                  ),
-                  SwitchListTile(
-                    activeColor: theme.primary,
-                    secondary: Icon(Icons.photo_outlined, color: theme.primary),
-                    title: const Text('Автозагрузка фото'),
-                    value: _autoDownloadPhotos,
-                    onChanged: (v) => setState(() => _autoDownloadPhotos = v),
-                  ),
-                  SwitchListTile(
-                    activeColor: theme.primary,
-                    secondary: Icon(Icons.mic_none, color: theme.primary),
-                    title: const Text('Автозагрузка голосовых и кружочков'),
-                    value: _autoDownloadVoice,
-                    onChanged: (v) => setState(() => _autoDownloadVoice = v),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.cleaning_services_outlined, color: Colors.orangeAccent),
-                    title: const Text('Очистить кэш медиа'),
-                    subtitle: Text('Занято на устройстве: $_cacheSizeText'),
-                    onTap: _clearCache,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Card(
-              color: theme.surfaceBg,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: Icon(Icons.system_update, color: theme.primary),
-                    title: const Text('Проверить обновления Volna'),
-                    subtitle: const Text('Текущая версия: ${VolnaUpdater.currentVersion}'),
-                    onTap: () => VolnaUpdater.checkForUpdates(context, showNoUpdatesToast: true),
-                  ),
-                  const Divider(height: 1, indent: 56),
-                  ListTile(
-                    leading: Icon(Icons.info_outline, color: theme.secondary),
-                    title: const Text('О приложении Volna'),
-                    subtitle: const Text('Клиент Telegram на базе TDLib • Сборка без границ'),
-                  ),
-                ],
               ),
             ),
           ],
@@ -357,7 +576,7 @@ class ProfileTab extends StatelessWidget {
                   const Divider(height: 1, indent: 56),
                   ListTile(
                     leading: Icon(Icons.palette_outlined, color: theme.primary),
-                    title: const Text('Темы и настройки'),
+                    title: const Text('Настройки и темы'),
                     onTap: onOpenSettings,
                   ),
                 ],
