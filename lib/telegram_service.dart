@@ -53,6 +53,13 @@ class TelegramService extends ChangeNotifier {
   final List<Map<String, dynamic>> _offlineQueue = [];
   Completer<Map<String, dynamic>>? _pendingChatCompleter;
 
+  // Кэш профиля чата: участники, админы, файлы, медиа, полная информация
+  final Map<int, List<Map<String, dynamic>>> membersCache = {};
+  final Map<int, List<Map<String, dynamic>>> adminsCache = {};
+  final Map<int, List<Map<String, dynamic>>> chatDocFiles = {};
+  final Map<int, List<Map<String, dynamic>>> chatMediaFiles = {};
+  final Map<int, Map<String, dynamic>> supergroupFullCache = {};
+
   Future<void> init() async {
     await loadOfflineQueue();
     if (apiId == 12345678 || apiHash.contains('вставьте')) {
@@ -461,12 +468,63 @@ class TelegramService extends ChangeNotifier {
         chats[idx]['unread_count'] = u['unread_count'] ?? 0;
         notifyListeners();
       }
+    } else if (type == 'chatMembers') {
+      final String extra = u['@extra']?.toString() ?? '';
+      final List<Map<String, dynamic>> list =
+          (u['members'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      int? cId;
+      if (extra.startsWith('members_')) cId = int.tryParse(extra.substring(8));
+      if (extra.startsWith('admins_')) cId = int.tryParse(extra.substring(7));
+      if (cId != null && cId > 0) {
+        if (extra.startsWith('members_')) {
+          membersCache[cId] = list;
+        } else {
+          adminsCache[cId] = list;
+        }
+        for (final mm in list) {
+          final int uId = (mm['member_id']?['user_id'] ?? 0) as int;
+          if (uId > 0 && !usersCache.containsKey(uId) && !_requestedUsers.contains(uId)) {
+            _requestedUsers.add(uId);
+            _send({'@type': 'getUser', 'user_id': uId});
+          }
+        }
+        notifyListeners();
+      }
+    } else if (type == 'supergroupFullInfo') {
+      final String extra = u['@extra']?.toString() ?? '';
+      if (extra.startsWith('sgfull_')) {
+        final int cId = int.tryParse(extra.substring(7)) ?? 0;
+        final chat = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == cId, orElse: () => null);
+        final int sgId = (chat?['type']?['supergroup_id'] ?? 0) as int;
+        if (sgId > 0) {
+          final data = Map<String, dynamic>.from(u);
+          data.remove('@extra');
+          supergroupFullCache[sgId] = data;
+          notifyListeners();
+        }
+      }
     } else if (type == 'chat') {
       _pendingChatCompleter?.complete({'id': u['id'], 'title': u['title'] ?? 'Чат', 'avatar': getFilePath(u['photo']?['small'])});
       _pendingChatCompleter = null;
     } else if (type == 'updateChatReadOutbox') {
       lastReadOutboxIds[u['chat_id'] as int] = u['last_read_outbox_message_id'] as int;
       notifyListeners();
+    } else if (type == 'messages' && (u['@extra']?.toString() ?? '').startsWith('docs_')) {
+      final int cId = int.tryParse((u['@extra'] as String).substring(5)) ?? 0;
+      if (cId > 0) {
+        chatDocFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        notifyListeners();
+      }
+    } else if (type == 'messages' && (u['@extra']?.toString() ?? '').startsWith('media_')) {
+      final int cId = int.tryParse((u['@extra'] as String).substring(6)) ?? 0;
+      if (cId > 0) {
+        chatMediaFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        notifyListeners();
+      }
     } else if (type == 'messages') {
       final list = (u['messages'] as List<dynamic>? ?? []);
       for (var m in list) {
@@ -905,6 +963,82 @@ class TelegramService extends ChangeNotifier {
           'use_default_mute_for': false,
           'mute_for': mute ? 2147483647 : 0,
         },
+      });
+
+  void requestChatMembers(int chatId) {
+    if (membersCache.containsKey(chatId)) return;
+    _send({
+      '@type': 'searchChatMembers',
+      'chat_id': chatId,
+      'filter': {'@type': 'chatMembersFilterMembers'},
+      'limit': 200,
+      '@extra': 'members_$chatId',
+    });
+  }
+
+  void requestChatAdmins(int chatId) {
+    if (adminsCache.containsKey(chatId)) return;
+    _send({
+      '@type': 'searchChatMembers',
+      'chat_id': chatId,
+      'filter': {'@type': 'chatMembersFilterAdministrators'},
+      'limit': 50,
+      '@extra': 'admins_$chatId',
+    });
+  }
+
+  void requestChatDocuments(int chatId) {
+    if (chatDocFiles.containsKey(chatId)) return;
+    _send({
+      '@type': 'searchChatMessages',
+      'chat_id': chatId,
+      'query': '',
+      'filter': {'@type': 'searchMessagesFilterDocument'},
+      'limit': 100,
+      '@extra': 'docs_$chatId',
+    });
+  }
+
+  void requestChatMedia(int chatId) {
+    if (chatMediaFiles.containsKey(chatId)) return;
+    _send({
+      '@type': 'searchChatMessages',
+      'chat_id': chatId,
+      'query': '',
+      'filter': {'@type': 'searchMessagesFilterPhotoAndVideo'},
+      'limit': 100,
+      '@extra': 'media_$chatId',
+    });
+  }
+
+  void requestSupergroupFull(int chatId) {
+    final chat = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == chatId, orElse: () => null);
+    final int sgId = (chat?['type']?['supergroup_id'] ?? 0) as int;
+    if (sgId <= 0 || supergroupFullCache.containsKey(sgId)) return;
+    _send({'@type': 'getSupergroupFullInfo', 'supergroup_id': sgId, '@extra': 'sgfull_$chatId'});
+  }
+
+  /// Возвращает chat_id связанного чата обсуждения (для каналов) или null.
+  int? getLinkedChatId(int chatId) {
+    final chat = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == chatId, orElse: () => null);
+    final int sgId = (chat?['type']?['supergroup_id'] ?? 0) as int;
+    final int? linked = supergroupFullCache[sgId]?['linked_chat_id'] as int?;
+    if (linked == null || linked == 0) return null;
+    for (final c in chats) {
+      if ((c['type']?['supergroup_id'] ?? -1) == linked) return c['id'] as int;
+    }
+    return -1000000000000 - linked;
+  }
+
+  void setChatTitle(int chatId, String title) {
+    if (title.trim().isEmpty) return;
+    _send({'@type': 'setChatTitle', 'chat_id': chatId, 'title': title.trim()});
+  }
+
+  void setChatDescription(int chatId, String description) => _send({
+        '@type': 'setChatDescription',
+        'chat_id': chatId,
+        'description': description.trim(),
       });
 
   void updateName(String firstName, String lastName) => _send({
