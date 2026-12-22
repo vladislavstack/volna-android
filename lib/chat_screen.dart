@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'main.dart';
@@ -164,10 +166,11 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _renderMessageBody(Map<String, dynamic> msg, bool isOutgoing) {
     final c = msg['content'] as Map<String, dynamic>?;
     final kind = c?['@type']?.toString() ?? '';
+    final cfg = ChatAppearanceManager.instance;
     final theme = VolnaThemeManager.instance.current;
 
     if (kind == 'messageText') {
-      return Text(c?['text']?['text']?.toString() ?? '', style: const TextStyle(fontSize: 16));
+      return Text(c?['text']?['text']?.toString() ?? '', style: TextStyle(fontSize: cfg.messageFontSize));
     }
     if (kind == 'messagePhoto') {
       final sizes = c?['photo']?['sizes'] as List<dynamic>? ?? [];
@@ -181,7 +184,7 @@ class _ChatScreenState extends State<ChatScreen> {
           )
         else
           const SizedBox(width: 180, height: 120, child: Center(child: CircularProgressIndicator())),
-        if (cap.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(cap, style: const TextStyle(fontSize: 16))),
+        if (cap.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(cap, style: TextStyle(fontSize: cfg.messageFontSize))),
       ]);
     }
     if (kind == 'messageSticker') {
@@ -208,7 +211,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.insert_drive_file_rounded, color: theme.primary, size: 28),
         const SizedBox(width: 8),
-        Flexible(child: Text(fName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+        ConstrainedBox(constraints: const BoxConstraints(maxWidth: 220), child: Text(fName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
       ]);
     }
     if (kind == 'messageAudio') {
@@ -217,7 +220,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final localPath = tgService.getFilePath(aud?['audio'] as Map<String, dynamic>?);
       return VoiceMessagePlayer(localPath: localPath, duration: aud?['duration'] ?? 1);
     }
-    return Text(_extractCaptionOrText(msg), style: const TextStyle(fontSize: 16));
+    return Text(_extractCaptionOrText(msg), style: TextStyle(fontSize: cfg.messageFontSize));
   }
 
   PreferredSizeWidget _buildTopBar(dynamic theme, String statusSub) {
@@ -305,8 +308,159 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Widget _dayChip(String label, VolnaThemePreset theme) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: theme.isDark ? Colors.white12 : Colors.black26,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  Widget _buildDaySeparatedRow(List<Map<String, dynamic>> items, int i) {
+    final theme = VolnaThemeManager.instance.current;
+    final int? cur = items[i]['date'] as int?;
+    final bool newDay = i == items.length - 1 || !_isSameDay(cur, items[i + 1]['date'] as int?);
+    final row = _buildFeedRow(items, i);
+    if (!newDay) return row;
+    return Column(children: [Center(child: _dayChip(_fmtDay(cur), theme)), row]);
+  }
+
+  Future<void> _sendDocument() async {
+    final res = await FilePicker.platform.pickFiles();
+    final f = res?.files.single;
+    if (f != null && f.path != null) tgService.sendDocumentMessage(widget.chatId, f.path!, f.name);
+  }
+
+  Future<void> _sendMusic() async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.audio);
+    final f = res?.files.single;
+    if (f != null && f.path != null) tgService.sendAudioMessage(widget.chatId, f.path!, f.name);
+  }
+
+  Future<void> _sendLocation() async {
+    try {
+      LocationPermission perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Дайте приложению доступ к местоположению в настройках')),
+          );
+        }
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition();
+      tgService.sendLocationMessage(widget.chatId, pos.latitude, pos.longitude);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось определить геопозицию — включите GPS')),
+        );
+      }
+    }
+  }
+
+  void _sendContactDialog() {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: theme.surfaceBg,
+        title: const Text('Отправить контакт'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: nameCtrl, decoration: const InputDecoration(hintText: 'Имя')),
+            TextField(
+              controller: phoneCtrl,
+              decoration: const InputDecoration(hintText: 'Телефон: +7999...'),
+              keyboardType: TextInputType.phone,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          TextButton(
+            onPressed: () {
+              if (phoneCtrl.text.trim().isEmpty || nameCtrl.text.trim().isEmpty) return;
+              final parts = nameCtrl.text.trim().split(' ');
+              Navigator.pop(ctx);
+              tgService.sendContactMessage(widget.chatId, phoneCtrl.text.trim(), parts.first,
+                  parts.length > 1 ? parts.skip(1).join(' ') : '');
+            },
+            child: const Text('Отправить'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _createPollDialog() {
+    final qCtrl = TextEditingController();
+    final oCtrl = TextEditingController();
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: theme.surfaceBg,
+        title: const Text('Новый опрос'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: qCtrl, decoration: const InputDecoration(hintText: 'Вопрос')),
+            const SizedBox(height: 10),
+            TextField(controller: oCtrl, decoration: const InputDecoration(hintText: 'Варианты через запятую')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          TextButton(
+            onPressed: () {
+              final opts = oCtrl.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+              if (qCtrl.text.trim().isEmpty || opts.length < 2) return;
+              Navigator.pop(ctx);
+              tgService.sendPollMessage(widget.chatId, qCtrl.text, opts);
+            },
+            child: const Text('Отправить'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _sendLinkDialog() {
+    final ctrl = TextEditingController();
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: theme.surfaceBg,
+        title: const Text('Отправить статью или ссылку'),
+        content: TextField(controller: ctrl, decoration: const InputDecoration(hintText: 'https://...')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          TextButton(
+            onPressed: () {
+              if (ctrl.text.trim().isEmpty) return;
+              Navigator.pop(ctx);
+              tgService.sendTextMessage(widget.chatId, ctrl.text.trim());
+            },
+            child: const Text('Отправить'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildFeedRow(List<Map<String, dynamic>> items, int idx) {
     final m = items[idx];
+    final cfg = ChatAppearanceManager.instance;
     final int id = m['id'] ?? 0;
     final bool me = m['is_outgoing'] == true;
     final theme = VolnaThemeManager.instance.current;
@@ -320,6 +474,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final bool isGroupLike = chatType == 'chatTypeSupergroup' || chatType == 'chatTypeBasicGroup';
     final int views = (m['interaction_info']?['view_count'] ?? 0) as int;
     final int? msgDate = m['date'] as int?;
+    final bool isRead = me && id > 0 && id <= (tgService.lastReadOutboxIds[widget.chatId] ?? 0);
 
     // Автор: пользователь (группы) или канал (посты каналов)
     String authorName = '';
@@ -344,7 +499,7 @@ class _ChatScreenState extends State<ChatScreen> {
         padding: const EdgeInsets.only(right: 18),
         decoration: BoxDecoration(
           color: theme.primary.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(cfg.bubbleRadius),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -361,20 +516,48 @@ class _ChatScreenState extends State<ChatScreen> {
       },
       child: Align(
         alignment: me ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: _highlightedMsgId == id ? theme.primary.withValues(alpha: 0.25) : theme.surfaceBg,
-            borderRadius: BorderRadius.circular(18),
+        child: GestureDetector(
+          onLongPress: () => MessageActionsOverlay.show(
+            context: context,
+            tgService: tgService,
+            chatId: widget.chatId,
+            chatTitle: widget.chatTitle,
+            message: m,
+            isRead: isRead,
+            onReply: () => setState(() { _editingMessage = null; _replyingMessage = m; }),
+            onEdit: () {
+              _editingMessage = m;
+              _msgCtrl.text = _extractCaptionOrText(m);
+            },
           ),
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
+            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              gradient: _highlightedMsgId == id
+                  ? LinearGradient(colors: [theme.primary, theme.primary])
+                  : LinearGradient(colors: me ? theme.myBubbleGradient : theme.peerBubbleGradient),
+              borderRadius: BorderRadius.circular(cfg.bubbleRadius),
+            ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (target != null)
                 GestureDetector(
                   onTap: () => _jumpToReply(target['id'] as int, items),
-                  child: Text(_extractCaptionOrText(target), style: TextStyle(color: theme.primary, fontSize: 12)),
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: theme.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(_extractCaptionOrText(target),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: theme.primary, fontSize: 12.5)),
+                  ),
                 ),
               if (authorName.isNotEmpty && (isChannel || isGroupLike)) ...[
                 Text(authorName, style: TextStyle(color: theme.primary, fontSize: 12.5, fontWeight: FontWeight.bold)),
@@ -418,12 +601,13 @@ class _ChatScreenState extends State<ChatScreen> {
                 GestureDetector(
                   onTap: _openLinkedChat,
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.chat_bubble_outline, size: 18, color: theme.primary),
                       const SizedBox(width: 8),
                       Text('Прокомментировать',
                           style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600, fontSize: 14)),
-                      const Spacer(),
+                      const SizedBox(width: 6),
                       const Icon(Icons.chevron_right, color: Colors.grey, size: 20),
                     ],
                   ),
@@ -431,17 +615,26 @@ class _ChatScreenState extends State<ChatScreen> {
               ],
               const SizedBox(height: 2),
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Spacer(),
                   if (isChannel && views > 0) ...[
-                    Text('👁 $views', style: const TextStyle(fontSize: 11.5, color: Colors.grey)),
+                    Text('👁 $views', style: TextStyle(fontSize: 11.5, color: theme.isDark ? Colors.white54 : Colors.black45)),
                     const SizedBox(width: 8),
                   ],
-                  Text(_fmtClock(msgDate), style: const TextStyle(fontSize: 11.5, color: Colors.grey)),
+                  Text(_fmtClock(msgDate), style: TextStyle(fontSize: 11.5, color: theme.isDark ? Colors.white54 : Colors.black45)),
+                  if (me) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      isRead ? Icons.done_all : Icons.done,
+                      size: 14,
+                      color: isRead ? theme.primary : (theme.isDark ? Colors.white38 : Colors.black38),
+                    ),
+                  ],
                 ],
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -449,7 +642,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([tgService, VolnaThemeManager.instance]),
+      listenable: Listenable.merge([tgService, VolnaThemeManager.instance, ChatAppearanceManager.instance]),
       builder: (context, _) {
         final theme = VolnaThemeManager.instance.current;
         final chat = tgService.chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
@@ -463,7 +656,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   reverse: true,
                   controller: _scrollCtrl,
                   itemCount: msgs.length,
-                  itemBuilder: (_, i) => _buildFeedRow(msgs, i),
+                  itemBuilder: (_, i) => _buildDaySeparatedRow(msgs, i),
                 ),
               ),
               if (_replyingMessage != null)
@@ -472,15 +665,38 @@ class _ChatScreenState extends State<ChatScreen> {
                   title: Text(_extractCaptionOrText(_replyingMessage!), maxLines: 1),
                   trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _replyingMessage = null)),
                 ),
-              Row(
+              Container(
+                margin: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: theme.isDark ? theme.surfaceBg : Colors.white,
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(color: theme.isDark ? Colors.white10 : Colors.black12),
+                ),
+                child: Row(
                 children: [
                   IconButton(icon: const Icon(Icons.emoji_emotions_outlined), onPressed: () => setState(() => _showMediaPanel = !_showMediaPanel)),
-                  IconButton(icon: const Icon(Icons.attach_file), onPressed: _sendFromGallery),
+                  IconButton(
+                    icon: const Icon(Icons.attach_file),
+                    onPressed: () => ChatFloatingMenus.showAttachmentSheet(
+                      context: context,
+                      onPickGallery: _sendFromGallery,
+                      onPickFile: _sendDocument,
+                      onPickMusic: _sendMusic,
+                      onSendLocation: _sendLocation,
+                      onSendContact: _sendContactDialog,
+                      onCreatePoll: _createPollDialog,
+                      onSendLink: _sendLinkDialog,
+                    ),
+                  ),
                   Expanded(child: TextField(controller: _msgCtrl, decoration: const InputDecoration(hintText: 'Сообщение'))),
                   IconButton(
                     icon: const Icon(Icons.send),
                     onPressed: () {
-                      if (_replyingMessage != null) {
+                      if (_editingMessage != null) {
+                        tgService.editTextMessage(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
+                        setState(() => _editingMessage = null);
+                      } else if (_replyingMessage != null) {
                         tgService.sendReplyMessage(widget.chatId, _msgCtrl.text, _replyingMessage!['id'] as int);
                         setState(() => _replyingMessage = null);
                       } else {
@@ -490,6 +706,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     },
                   ),
                 ],
+                ),
               ),
               if (_showMediaPanel)
                 SizedBox(
