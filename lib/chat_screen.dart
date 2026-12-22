@@ -171,7 +171,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   if (_isSearching)
                     Padding(
                       padding: const EdgeInsets.all(8),
-                      
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(color: theme.surfaceBg, borderRadius: BorderRadius.circular(28), border: Border.all(color: theme.primary)),
+                        child: Row(
+                          children: [
+                            Icon(Icons.search, color: theme.primary),
                             const SizedBox(width: 8),
                             Expanded(child: TextField(controller: _searchCtrl, autofocus: true, decoration: const InputDecoration(hintText: 'Поиск...', border: InputBorder.none))),
                             IconButton(
@@ -222,8 +227,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                               Text(widget.chatTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                                               if (sub.isNotEmpty)
                                                 Text(
-                                                  sub,
-                                                  style: TextStyle(fontSize: 12, color: sub == 'в сети' ? theme.primary : (theme.isDark ? Colors.white54 : Colors.black54)),
+                                                  sub,                                                  style: TextStyle(fontSize: 12, color: sub == 'в сети' ? theme.primary : (theme.isDark ? Colors.white54 : Colors.black54)),
                                                 ),
                                             ],
                                           ),
@@ -518,155 +522,155 @@ class _ChatScreenState extends State<ChatScreen> {
                                     padding: const EdgeInsets.symmetric(vertical: 12),
                                     child: Row(
                                       children: [
-                                        const Icon(Icons.fiber_manual_record, color: Colors.redAccent, size: 16),
-                                        const SizedBox(width: 6),
-                                        Text('0:$vSecs,$vMs', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                                        const Spacer(),
-                                        if (_isVoiceLocked)
-                                          GestureDetector(
-                                            onTap: _cancelVoiceRecord,
-                                            child: Text('Отмена', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 15)),
-                                          )
-                                        else
-                                          Text('< Влево — отмена', style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black54, fontSize: 13.5)),
-                                        const Spacer(),
-                                      ],
-                                    ),
-                                  )
-                                : Row(
-                                    children: [
-                                      IconButton(
-                                        icon: Icon(_showMediaPanel ? Icons.keyboard : Icons.emoji_emotions_outlined, color: theme.primary, size: 23),
-                                        onPressed: () => setState(() => _showMediaPanel = !_showMediaPanel),
-                                      ),
-                                      Expanded(
-                                        child: TextField(
-                                          controller: _msgCtrl,
-                                          onTap: () => setState(() => _showMediaPanel = false),
-                                          decoration: InputDecoration(
-                                            hintText: 'Сообщение',
-                                            hintStyle: TextStyle(color: theme.isDark ? Colors.white38 : Colors.black38),
-                                            border: InputBorder.none,
-                                          ),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        icon: Icon(Icons.attach_file, color: theme.isDark ? Colors.white60 : Colors.black54, size: 22),
-                                        onPressed: () => ChatFloatingMenus.showAttachmentSheet(context: context, onPickGallery: _pickGallery),
-                                      ),
-                                    ],
-                                  ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        GestureDetector(
-                          onLongPressStart: (details) {
-                            if (hasText) return;
-                            _dragStartPos = details.globalPosition;
-                            if (_videoNoteMode) {
-                              setState(() {
-                                _isRecordingVideoCircle = true;
-                                _modeHintText = null;
-                              });
-                            } else {
-                              _startVoiceRecord();
-                            }
-                          },
-                          onLongPressMoveUpdate: (details) {
-                            if (!_isRecordingVoice || _isVoiceLocked || _dragStartPos == null) return;
-                            final dx = details.globalPosition.dx - _dragStartPos!.dx;
-                            final dy = details.globalPosition.dy - _dragStartPos!.dy;
-                            if (dx < -85) {
-                              _cancelVoiceRecord();
-                            } else if (dy < -65) {
-                              setState(() => _isVoiceLocked = true);
-                            }
-                          },
-                          onLongPressEnd: (_) {
-                            if (_isRecordingVoice && !_isVoiceLocked) _stopAndSendVoiceRecord();
-                          },
-                          child: Container(
-                            decoration: BoxDecoration(color: theme.primary, shape: BoxShape.circle),
-                            child: IconButton(
-                              icon: Icon(
-                                _isVoiceLocked
-                                    ? Icons.send
-                                    : (_editingMessage != null
-                                        ? Icons.check
-                                        : (hasText ? Icons.send : (_videoNoteMode ? Icons.videocam_outlined : Icons.mic_none))),
-                                color: theme.isDark ? Colors.black : Colors.white,
-                              ),
-                              onPressed: () {
-                                if (_isVoiceLocked) {
-                                  _stopAndSendVoiceRecord();
-                                  return;
-                                }
-                                if (hasText) {
-                                  if (_editingMessage != null) {
-                                    tgService.editTextMessage(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
-                                    setState(() => _editingMessage = null);
-                                  } else if (_replyingMessage != null) {
-                                    tgService.sendReplyMessage(widget.chatId, _msgCtrl.text, _replyingMessage!['id'] as int);
-                                    setState(() => _replyingMessage = null);
-                                  } else {
-                                    tgService.sendTextMessage(widget.chatId, _msgCtrl.text);
-                                  }
-                                  _msgCtrl.clear();
-                                } else {
-                                  setState(() => _videoNoteMode = !_videoNoteMode);
-                                  _showModeHint(_videoNoteMode
-                                      ? 'Удерживайте для записи видео. Нажмите для переключения на голосовой режим.'
-                                      : 'Удерживайте для записи звука. Нажмите для переключения на видео.');
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (_showMediaPanel)
-                    MediaPickerPanel(
-                      tgService: tgService,
-                      chatId: widget.chatId,
-                      onEmojiSelected: (em) => _msgCtrl.text += em,
-                      onPostcardSelected: (card) async {
-                        setState(() {
-                          _showMediaPanel = false;
-                          _sendingMedia = true;
-                        });
-                        final path = await PostcardGenerator.renderToPng(card);
-                        tgService.sendPhotoMessage(widget.chatId, path, '🎁 ${card.title}');
-                        if (mounted) setState(() => _sendingMedia = false);
-                      },
-                    ),
-                ],
-              ),
-              if (_isRecordingVideoCircle)
-                LiveVideoCircleRecorder(
-                  onCancel: () => setState(() => _isRecordingVideoCircle = false),
-                  onFinished: (videoPath, durationSec) {
-                    setState(() => _isRecordingVideoCircle = false);
-                    tgService.sendVideoNoteMessage(widget.chatId, videoPath, durationSec);
-                  },
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+const Icon(Icons.fiber_manual_record, color: Colors.redAccent, size: 16),
+const SizedBox(width: 6),
+Text('0:$vSecs,$vMs', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+const Spacer(),
+if (_isVoiceLocked)
+GestureDetector(
+onTap: _cancelVoiceRecord,
+child: Text('Отмена', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 15)),
+)
+else
+Text('< Влево — отмена', style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black54, fontSize: 13.5)),
+const Spacer(),
+],
+),
+)
+: Row(
+children: [
+IconButton(
+icon: Icon(_showMediaPanel ? Icons.keyboard : Icons.emoji_emotions_outlined, color: theme.primary, size: 23),
+onPressed: () => setState(() => _showMediaPanel = !_showMediaPanel),
+),
+Expanded(
+child: TextField(
+controller: _msgCtrl,
+onTap: () => setState(() => _showMediaPanel = false),
+decoration: InputDecoration(
+hintText: 'Сообщение',
+hintStyle: TextStyle(color: theme.isDark ? Colors.white38 : Colors.black38),
+border: InputBorder.none,
+),
+),
+),
+IconButton(
+icon: Icon(Icons.attach_file, color: theme.isDark ? Colors.white60 : Colors.black54, size: 22),
+onPressed: () => ChatFloatingMenus.showAttachmentSheet(context: context, onPickGallery: _pickGallery),
+),
+],
+),
+),
+),
+const SizedBox(width: 8),
+GestureDetector(
+onLongPressStart: (details) {
+if (hasText) return;
+_dragStartPos = details.globalPosition;
+if (_videoNoteMode) {
+setState(() {
+_isRecordingVideoCircle = true;
+_modeHintText = null;
+});
+} else {
+_startVoiceRecord();
+}
+},
+onLongPressMoveUpdate: (details) {
+if (!_isRecordingVoice || _isVoiceLocked || _dragStartPos == null) return;
+final dx = details.globalPosition.dx - _dragStartPos!.dx;
+final dy = details.globalPosition.dy - _dragStartPos!.dy;
+if (dx < -85) {
+_cancelVoiceRecord();
+} else if (dy < -65) {
+setState(() => _isVoiceLocked = true);
+}
+},
+onLongPressEnd: (_) {
+if (_isRecordingVoice && !_isVoiceLocked) _stopAndSendVoiceRecord();
+},
+child: Container(
+decoration: BoxDecoration(color: theme.primary, shape: BoxShape.circle),
+child: IconButton(
+icon: Icon(
+_isVoiceLocked
+? Icons.send
+: (_editingMessage != null
+? Icons.check
+: (hasText ? Icons.send : (_videoNoteMode ? Icons.videocam_outlined : Icons.mic_none))),
+color: theme.isDark ? Colors.black : Colors.white,
+),
+onPressed: () {
+if (_isVoiceLocked) {
+_stopAndSendVoiceRecord();
+return;
+}
+if (hasText) {
+if (_editingMessage != null) {
+tgService.editTextMessage(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
+setState(() => _editingMessage = null);
+} else if (_replyingMessage != null) {
+tgService.sendReplyMessage(widget.chatId, _msgCtrl.text, _replyingMessage!['id'] as int);
+setState(() => _replyingMessage = null);
+} else {
+tgService.sendTextMessage(widget.chatId, _msgCtrl.text);
+}
+_msgCtrl.clear();
+} else {
+setState(() => _videoNoteMode = !_videoNoteMode);
+_showModeHint(_videoNoteMode
+? 'Удерживайте для записи видео. Нажмите для переключения на голосовой режим.'
+: 'Удерживайте для записи звука. Нажмите для переключения на видео.');
+}
+},
+),
+),
+),
+],
+),
+),
+if (_showMediaPanel)
+MediaPickerPanel(
+tgService: tgService,
+chatId: widget.chatId,
+onEmojiSelected: (em) => _msgCtrl.text += em,
+onPostcardSelected: (card) async {
+setState(() {
+_showMediaPanel = false;
+_sendingMedia = true;
+});
+final path = await PostcardGenerator.renderToPng(card);
+tgService.sendPhotoMessage(widget.chatId, path, '🎁 ${card.title}');
+if (mounted) setState(() => _sendingMedia = false);
+},
+),
+],
+),
+if (_isRecordingVideoCircle)
+LiveVideoCircleRecorder(
+onCancel: () => setState(() => _isRecordingVideoCircle = false),
+onFinished: (videoPath, durationSec) {
+setState(() => _isRecordingVideoCircle = false);
+tgService.sendVideoNoteMessage(widget.chatId, videoPath, durationSec);
+},
+),
+],
+),
+),
+),
+);
+}
 }
 
 class FullScreenImageViewer extends StatelessWidget {
-  final String imagePath;
-  const FullScreenImageViewer({super.key, required this.imagePath});
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Color(0xFF00F5D4))),
-      body: Center(child: InteractiveViewer(minScale: 0.8, maxScale: 4.0, child: Image.file(File(imagePath)))),
-    );
-  }
+final String imagePath;
+const FullScreenImageViewer({super.key, required this.imagePath});
+@override
+Widget build(BuildContext context) {
+return Scaffold(
+backgroundColor: Colors.black,
+appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Color(0xFF00F5D4))),
+body: Center(child: InteractiveViewer(minScale: 0.8, maxScale: 4.0, child: Image.file(File(imagePath)))),
+);
+}
 }
