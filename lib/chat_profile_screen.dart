@@ -4,6 +4,7 @@ import 'main.dart';
 import 'theme_manager.dart';
 import 'chat_menus.dart';
 import 'chat_screen.dart';
+import 'chat_settings_screen.dart';
 
 /// Профиль чата, канала или группы в стиле Telegram:
 /// шапка с действиями, карточка с подписчиками/администраторами,
