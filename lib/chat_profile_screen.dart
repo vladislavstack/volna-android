@@ -797,4 +797,4 @@ class ProfileImageViewer extends StatelessWidget {
       body: Center(child: InteractiveViewer(child: Image.file(File(imagePath)))),
     );
   }
-}
+} 
