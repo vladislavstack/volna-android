@@ -276,7 +276,6 @@ class _VolnaAuthFlowState extends State<VolnaAuthFlow> {
 
   Widget _buildCodeScreen({required bool isEmail}) {
     final codeStr = _codeCtrl.text;
-    final int codeLen = widget.tgService.codeLength.clamp(4, 8);
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -319,12 +318,12 @@ class _VolnaAuthFlowState extends State<VolnaAuthFlow> {
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(codeLen, (i) {
+                  children: List.generate(5, (i) {
                     final char = i < codeStr.length ? codeStr[i] : '';
                     final isCurrent = i == codeStr.length;
                     return Container(
-                      margin: EdgeInsets.symmetric(horizontal: codeLen > 5 ? 4 : 6),
-                      width: codeLen > 5 ? 44 : 48,
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                      width: 48,
                       height: 56,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
@@ -344,11 +343,11 @@ class _VolnaAuthFlowState extends State<VolnaAuthFlow> {
                   child: TextField(
                     controller: _codeCtrl,
                     autofocus: true,
-                    maxLength: codeLen,
+                    maxLength: 5,
                     keyboardType: TextInputType.number,
                     onChanged: (val) {
                       setState(() {});
-                      if (val.length >= codeLen) {
+                      if (val.length == 5) {
                         if (isEmail) {
                           widget.tgService.sendEmailCode(val);
                         } else {
@@ -359,6 +358,56 @@ class _VolnaAuthFlowState extends State<VolnaAuthFlow> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 24),
+            TextButton(
+              onPressed: () => widget.tgService.resendAuthCode(),
+              child: const Text('Отправить код заново', style: TextStyle(color: Color(0xFFB5179E))),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPasswordScreen() {
+    return Scaffold(
+      body: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Icon(Icons.lock_outline, size: 68, color: Color(0xFFB5179E)),
+            const SizedBox(height: 16),
+            const Text('Облачный пароль', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 24),
+            TextField(
+              controller: _pwdCtrl,
+              obscureText: true,
+              decoration: InputDecoration(
+                hintText: 'Введите пароль 2FA',
+                filled: true,
+                fillColor: const Color(0xFF131622),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              onPressed: () => widget.tgService.sendPassword(_pwdCtrl.text),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00F5D4),
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+              ),
+              child: const Text('ВОЙТИ В VOLNA', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
             ),
           ],
         ),
