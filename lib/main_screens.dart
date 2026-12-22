@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'main.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
@@ -13,6 +14,55 @@ class SettingsTab extends StatefulWidget {
 
 class _SettingsTabState extends State<SettingsTab> {
   bool _notificationsEnabled = true;
+  bool _soundEnabled = true;
+  bool _vibrationEnabled = true;
+  bool _autoDownloadPhotos = true;
+  bool _autoDownloadVoice = true;
+  bool _showOnlineStatus = true;
+  double _messageFontSize = 15.0;
+  String _cacheSizeText = 'Подсчёт...';
+
+  @override
+  void initState() {
+    super.initState();
+    _calcCacheSize();
+  }
+
+  Future<void> _calcCacheSize() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final filesDir = Directory('${dir.path}/tdlib_files');
+      int bytes = 0;
+      if (await filesDir.exists()) {
+        await for (final f in filesDir.list(recursive: true)) {
+          if (f is File) bytes += await f.length();
+        }
+      }
+      if (mounted) {
+        setState(() => _cacheSizeText = '${(bytes / (1024 * 1024)).toStringAsFixed(1)} МБ');
+      }
+    } catch (_) {
+      if (mounted) setState(() => _cacheSizeText = '0.0 МБ');
+    }
+  }
+
+  Future<void> _clearCache() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final filesDir = Directory('${dir.path}/tdlib_files');
+      if (await filesDir.exists()) {
+        await filesDir.delete(recursive: true);
+        await filesDir.create(recursive: true);
+      }
+      tgService.downloadedFiles.clear();
+      await _calcCacheSize();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Кэш медиафайлов очищен')),
+        );
+      }
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,16 +126,110 @@ class _SettingsTabState extends State<SettingsTab> {
               color: theme.surfaceBg,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                    child: Text('Уведомления и звуки', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 13)),
+                  ),
                   SwitchListTile(
                     activeColor: theme.primary,
                     secondary: Icon(Icons.notifications_active_outlined, color: theme.primary),
-                    title: const Text('Уведомления', style: TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: const Text('Звук, вибрация и быстрый ответ в шторке'),
+                    title: const Text('Уведомления о сообщениях'),
+                    subtitle: const Text('Всплывающие баннеры и быстрый ответ'),
                     value: _notificationsEnabled,
                     onChanged: (v) => setState(() => _notificationsEnabled = v),
                   ),
-                  const Divider(height: 1, indent: 56),
+                  SwitchListTile(
+                    activeColor: theme.primary,
+                    secondary: Icon(Icons.volume_up_outlined, color: theme.primary),
+                    title: const Text('Звук уведомлений'),
+                    value: _soundEnabled,
+                    onChanged: _notificationsEnabled ? (v) => setState(() => _soundEnabled = v) : null,
+                  ),
+                  SwitchListTile(
+                    activeColor: theme.primary,
+                    secondary: Icon(Icons.vibration, color: theme.primary),
+                    title: const Text('Вибрация'),
+                    value: _vibrationEnabled,
+                    onChanged: _notificationsEnabled ? (v) => setState(() => _vibrationEnabled = v) : null,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              color: theme.surfaceBg,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                    child: Text('Чаты и внешний вид', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 13)),
+                  ),
+                  ListTile(
+                    leading: Icon(Icons.text_fields, color: theme.primary),
+                    title: Text('Размер текста сообщений: ${_messageFontSize.toInt()}'),
+                    subtitle: Slider(
+                      activeColor: theme.primary,
+                      min: 12,
+                      max: 22,
+                      divisions: 10,
+                      value: _messageFontSize,
+                      onChanged: (v) => setState(() => _messageFontSize = v),
+                    ),
+                  ),
+                  SwitchListTile(
+                    activeColor: theme.primary,
+                    secondary: Icon(Icons.visibility_outlined, color: theme.primary),
+                    title: const Text('Показывать статус «в сети»'),
+                    value: _showOnlineStatus,
+                    onChanged: (v) => setState(() => _showOnlineStatus = v),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              color: theme.surfaceBg,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                    child: Text('Данные и память', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 13)),
+                  ),
+                  SwitchListTile(
+                    activeColor: theme.primary,
+                    secondary: Icon(Icons.photo_outlined, color: theme.primary),
+                    title: const Text('Автозагрузка фото'),
+                    value: _autoDownloadPhotos,
+                    onChanged: (v) => setState(() => _autoDownloadPhotos = v),
+                  ),
+                  SwitchListTile(
+                    activeColor: theme.primary,
+                    secondary: Icon(Icons.mic_none, color: theme.primary),
+                    title: const Text('Автозагрузка голосовых и кружочков'),
+                    value: _autoDownloadVoice,
+                    onChanged: (v) => setState(() => _autoDownloadVoice = v),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.cleaning_services_outlined, color: Colors.orangeAccent),
+                    title: const Text('Очистить кэш медиа'),
+                    subtitle: Text('Занято на устройстве: $_cacheSizeText'),
+                    onTap: _clearCache,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              color: theme.surfaceBg,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              child: Column(
+                children: [
                   ListTile(
                     leading: Icon(Icons.system_update, color: theme.primary),
                     title: const Text('Проверить обновления Volna'),
@@ -96,7 +240,7 @@ class _SettingsTabState extends State<SettingsTab> {
                   ListTile(
                     leading: Icon(Icons.info_outline, color: theme.secondary),
                     title: const Text('О приложении Volna'),
-                    subtitle: const Text('Быстрый клиент Telegram на базе TDLib'),
+                    subtitle: const Text('Клиент Telegram на базе TDLib • Сборка без границ'),
                   ),
                 ],
               ),
