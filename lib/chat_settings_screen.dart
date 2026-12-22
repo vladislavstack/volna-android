@@ -93,7 +93,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     'Удалить',
   ];
 
-  Widget _card(VolnaThemeConfig theme, Widget child) {
+  Widget _appIconItem(dynamic theme, Widget child) {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
