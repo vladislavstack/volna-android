@@ -1,3 +1,7 @@
+
+class TelegramService extends ChangeNotifier {
+  static const int apiId = 28924286;
+  static const String apiHash = '45134d88df44dcd9b5969dd50408f42c';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
@@ -7,14 +11,15 @@ import 'package:path_provider/path_provider.dart';
 import 'notification_service.dart';
 
 class TelegramService extends ChangeNotifier {
-  static const int apiId = 28924286;
-  static const String apiHash = '45134d88df44dcd9b5969dd50408f42c';
+  static const int apiId = 12345678;
+  static const String apiHash = 'вставьте_ваш_api_hash_сюда';
 
   int? _clientId;
   Timer? _pollingTimer;
   Timer? _presenceTimer;
   bool _isAppForeground = true;
   bool _loadingMoreChats = false;
+  int _lastRequestedOldestMsgId = -1;
 
   String authState = 'loading';
   String connectionStatus = 'connecting';
@@ -104,6 +109,7 @@ class TelegramService extends ChangeNotifier {
     setOnlineStatus(true);
     loadChats(limit: 100);
     if (activeChatId != null) {
+      _lastRequestedOldestMsgId = -1;
       _send({'@type': 'getChatHistory', 'chat_id': activeChatId, 'from_message_id': 0, 'offset': 0, 'limit': 50, 'only_local': false});
     }
   }
@@ -124,13 +130,10 @@ class TelegramService extends ChangeNotifier {
     if (wasOnline <= 0) return 'был(а) недавно';
     final dt = DateTime.fromMillisecondsSinceEpoch(wasOnline * 1000);
     final now = DateTime.now();
-    final diff = now.difference(dt);
-    if (diff.inSeconds < 60) return 'был(а) только что';
-    if (diff.inMinutes < 60) return 'был(а) ${diff.inMinutes} мин. назад';
     final hh = dt.hour.toString().padLeft(2, '0');
     final mm = dt.minute.toString().padLeft(2, '0');
     if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
-      return 'был(а) сегодня в $hh:$mm';
+      return 'был(а) в $hh:$mm';
     }
     final yesterday = now.subtract(const Duration(days: 1));
     if (dt.year == yesterday.year && dt.month == yesterday.month && dt.day == yesterday.day) {
@@ -267,7 +270,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.71.0',
+          'application_version': '3.53.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -464,20 +467,39 @@ class TelegramService extends ChangeNotifier {
       lastReadOutboxIds[u['chat_id'] as int] = u['last_read_outbox_message_id'] as int;
       notifyListeners();
     } else if (type == 'messages') {
-      for (var m in (u['messages'] ?? [])) {
+      final list = (u['messages'] as List<dynamic>? ?? []);
+      for (var m in list) {
         final msg = m as Map<String, dynamic>;
         if (msg['chat_id'] == activeChatId && !activeChatMessages.any((x) => x['id'] == msg['id'])) {
           activeChatMessages.add(msg);
         }
       }
-      activeChatMessages.sort((a, b) => (b['date'] as int).compareTo(a['date'] as int));
+      activeChatMessages.sort((a, b) => (b['id'] as int).compareTo(a['id'] as int));
       notifyListeners();
+
+      if (activeChatId != null && list.isNotEmpty && activeChatMessages.length < 40) {
+        final int oldestId = activeChatMessages.last['id'] as int;
+        if (oldestId > 0 && oldestId != _lastRequestedOldestMsgId) {
+          _lastRequestedOldestMsgId = oldestId;
+          _send({
+            '@type': 'getChatHistory',
+            'chat_id': activeChatId,
+            'from_message_id': oldestId,
+            'offset': 0,
+            'limit': 50,
+            'only_local': false,
+          });
+        }
+      }
     } else if (type == 'updateNewMessage') {
       final msg = u['message'] as Map<String, dynamic>;
       final int cId = msg['chat_id'] as int;
       if (cId == activeChatId) {
-        activeChatMessages.insert(0, msg);
-        notifyListeners();
+        if (!activeChatMessages.any((x) => x['id'] == msg['id'])) {
+          activeChatMessages.insert(0, msg);
+          activeChatMessages.sort((a, b) => (b['id'] as int).compareTo(a['id'] as int));
+          notifyListeners();
+        }
       } else if (msg['is_outgoing'] != true) {
         final chatObj = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == cId, orElse: () => null);
         final title = chatObj?['title']?.toString() ?? 'Новое сообщение';
@@ -620,9 +642,17 @@ class TelegramService extends ChangeNotifier {
 
   void openChat(int chatId) {
     activeChatId = chatId;
+    _lastRequestedOldestMsgId = -1;
     activeChatMessages = [];
+
+    final chatObj = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == chatId, orElse: () => null);
+    final lastMsg = chatObj?['last_message'] as Map<String, dynamic>?;
+    if (lastMsg != null) {
+      activeChatMessages.add(lastMsg);
+    }
+
     for (final item in _offlineQueue.where((x) => x['chat_id'] == chatId)) {
-      activeChatMessages.add({
+      activeChatMessages.insert(0, {
         'id': item['temp_id'],
         'chat_id': chatId,
         'is_outgoing': true,
@@ -637,7 +667,6 @@ class TelegramService extends ChangeNotifier {
     NotificationService.clearChatNotifications(chatId);
     notifyListeners();
 
-    final chatObj = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == chatId, orElse: () => null);
     final chatType = chatObj?['type'] as Map<String, dynamic>?;
     if (chatType?['@type'] == 'chatTypePrivate') {
       final int uId = chatType?['user_id'] ?? 0;
@@ -877,7 +906,6 @@ class TelegramService extends ChangeNotifier {
         '@type': 'setPersonalChat',
         'chat_id': chatId,
       });
-
 
   void updateBio(String bio) => _send({'@type': 'setBio', 'bio': bio.trim()});
   void updateUsername(String u) => _send({'@type': 'setUsername', 'username': u.replaceAll('@', '').trim()});
