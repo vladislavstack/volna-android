@@ -238,8 +238,7 @@ class TelegramService extends ChangeNotifier {
           p['list']?['@type'] == 'chatListFolder' &&
           p['list']?['chat_folder_id'] == selectedFolderId);
     }).toList();
-  }
-  Future<void> _handleUpdate(Map<String, dynamic> u) async {
+  }  Future<void> _handleUpdate(Map<String, dynamic> u) async {
     final type = u['@type'];
     if (type == 'updateConnectionState') {
       final st = u['state']?['@type'];
@@ -272,7 +271,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.91.0',
+          'application_version': '3.53.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -741,7 +740,7 @@ class TelegramService extends ChangeNotifier {
       final int tempId = item['temp_id'] as int;
       final String text = item['text']?.toString() ?? '';
       if (cId == activeChatId) {
-activeChatMessages.removeWhere((m) => m['id'] == tempId);
+        activeChatMessages.removeWhere((m) => m['id'] == tempId);
       }
       sendTextMessage(cId, text);
     }
@@ -992,6 +991,38 @@ activeChatMessages.removeWhere((m) => m['id'] == tempId);
     notifyListeners();
   }
 
+  void createNewChatFolder(String title, List<int> includedChatIds, {bool contacts = false, bool groups = false, bool channels = false, bool bots = false}) {
+    _send({
+      '@type': 'createChatFolder',
+      'folder': {
+        '@type': 'chatFolder',
+        'title': title.trim(),
+        'included_chat_ids': includedChatIds,
+        'excluded_chat_ids': <int>[],
+        'pinned_chat_ids': <int>[],
+        'exclude_muted': false,
+        'exclude_read': false,
+        'exclude_archived': false,
+        'include_contacts': contacts,
+        'include_non_contacts': false,
+        'include_bots': bots,
+        'include_groups': groups,
+        'include_channels': channels,
+      },
+    });
+  }
+
+  void deleteChatFolderById(int folderId) {
+    _send({'@type': 'deleteChatFolder', 'chat_folder_id': folderId, 'leave_chat_ids': <int>[]});
+    chatFolders.removeWhere((f) => f['id'] == folderId);
+    if (selectedFolderId == folderId) selectedFolderId = 0;
+    notifyListeners();
+  }
+
+  void reorderFolders(List<int> folderIds) {
+    _send({'@type': 'reorderChatFolders', 'chat_folder_ids': folderIds, 'main_chat_list_position': 0});
+  }
+
   void sendPhotoMessage(int chatId, String path, String cap) => _send({
         '@type': 'sendMessage',
         'chat_id': chatId,
@@ -1024,12 +1055,13 @@ activeChatMessages.removeWhere((m) => m['id'] == tempId);
 
   void sendVoiceMessage(int chatId, String path, int dur) => _send({
         '@type': 'sendMessage',
-        'chat_id': chatId,          'input_message_content': {
-            '@type': 'inputMessageVoiceNote',
-            'voice_note': {'@type': 'inputFileLocal', 'path': path},
-            'duration': dur > 0 ? dur : 1,
-          },
-        });
+        'chat_id': chatId,
+        'input_message_content': {
+          '@type': 'inputMessageVoiceNote',
+          'voice_note': {'@type': 'inputFileLocal', 'path': path},
+          'duration': dur > 0 ? dur : 1,
+        },
+      });
 
   void sendVideoNoteMessage(int chatId, String path, int dur) => _send({
         '@type': 'sendMessage',
