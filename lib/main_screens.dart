@@ -8,6 +8,7 @@ import 'account_screen.dart';
 import 'chat_settings_screen.dart';
 import 'privacy_and_devices.dart';
 import 'notifications_settings_screen.dart';
+import 'data_storage_screen.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
 
@@ -18,8 +19,6 @@ class SettingsTab extends StatefulWidget {
 }
 
 class _SettingsTabState extends State<SettingsTab> {
-  bool _autoDownloadPhotos = true;
-  bool _autoDownloadVoice = true;
   String _selectedLanguage = 'Русский';
   String _cacheSizeText = 'Подсчёт...';
 
@@ -47,22 +46,6 @@ class _SettingsTabState extends State<SettingsTab> {
     }
   }
 
-  Future<void> _clearCache() async {
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final filesDir = Directory('${dir.path}/tdlib_files');
-      if (await filesDir.exists()) {
-        await filesDir.delete(recursive: true);
-        await filesDir.create(recursive: true);
-      }
-      tgService.downloadedFiles.clear();
-      await _calcCacheSize();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Кэш медиафайлов очищен')));
-      }
-    } catch (_) {}
-  }
-
   Widget _iconBadge(IconData icon, Color color) {
     return Container(
       width: 40,
@@ -73,62 +56,6 @@ class _SettingsTabState extends State<SettingsTab> {
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Icon(icon, color: color, size: 20),
-    );
-  }
-
-  void _openDataSheet() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: VolnaThemeManager.instance.current.surfaceBg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final theme = VolnaThemeManager.instance.current;
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Данные и память', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
-                  const SizedBox(height: 10),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: theme.primary,
-                    title: const Text('Автозагрузка фотографий'),
-                    value: _autoDownloadPhotos,
-                    onChanged: (v) {
-                      setState(() => _autoDownloadPhotos = v);
-                      setModalState(() {});
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: theme.primary,
-                    title: const Text('Автозагрузка голосовых и кружочков'),
-                    value: _autoDownloadVoice,
-                    onChanged: (v) {
-                      setState(() => _autoDownloadVoice = v);
-                      setModalState(() {});
-                    },
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.cleaning_services_outlined, color: Colors.orangeAccent),
-                    title: const Text('Очистить кэш медиафайлов'),
-                    subtitle: Text('Занято: $_cacheSizeText'),
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      await _clearCache();
-                    },
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
     );
   }
 
@@ -195,8 +122,7 @@ class _SettingsTabState extends State<SettingsTab> {
         ),
       ),
     );
-  }
-  @override
+  }  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([tgService, VolnaThemeManager.instance]),
@@ -286,7 +212,10 @@ class _SettingsTabState extends State<SettingsTab> {
                     title: const Text('Данные и память', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Настройки загрузки медиафайлов ($_cacheSizeText)', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: _openDataSheet,
+                    onTap: () async {
+                      await Navigator.push(context, MaterialPageRoute(builder: (_) => const DataAndStorageScreen()));
+                      _calcCacheSize();
+                    },
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.folder_outlined, const Color(0xFFFACC15)),
