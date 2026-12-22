@@ -6,6 +6,7 @@ import 'main.dart';
 import 'chat_screen.dart';
 import 'account_screen.dart';
 import 'chat_settings_screen.dart';
+import 'privacy_and_devices.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
 
@@ -21,7 +22,6 @@ class _SettingsTabState extends State<SettingsTab> {
   bool _vibrationEnabled = true;
   bool _autoDownloadPhotos = true;
   bool _autoDownloadVoice = true;
-  bool _showOnlineStatus = true;
   String _selectedLanguage = 'Русский';
   String _cacheSizeText = 'Подсчёт...';
 
@@ -75,48 +75,6 @@ class _SettingsTabState extends State<SettingsTab> {
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Icon(icon, color: color, size: 20),
-    );
-  }
-
-  void _openPrivacySheet() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: VolnaThemeManager.instance.current.surfaceBg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final theme = VolnaThemeManager.instance.current;
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Конфиденциальность', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
-                  const SizedBox(height: 10),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: theme.primary,
-                    title: const Text('Показывать время захода и «в сети»'),
-                    value: _showOnlineStatus,
-                    onChanged: (v) {
-                      setState(() => _showOnlineStatus = v);
-                      setModalState(() {});
-                    },
-                  ),
-                  const ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.key_outlined),
-                    title: Text('Ключи доступа и облачный пароль'),
-                    subtitle: Text('Защищено шифрованием Telegram MTProto'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
     );
   }
 
@@ -377,7 +335,7 @@ class _SettingsTabState extends State<SettingsTab> {
                     title: const Text('Конфиденциальность', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Время захода, устройства, ключи доступа', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: _openPrivacySheet,
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacySettingsScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.notifications_none, const Color(0xFFFB7185)),
@@ -405,9 +363,7 @@ class _SettingsTabState extends State<SettingsTab> {
                     title: const Text('Устройства', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Управление активными сеансами', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Активный сеанс: Volna Android (TDLib)')),
-                    ),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DevicesScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.language, const Color(0xFFC084FC)),
