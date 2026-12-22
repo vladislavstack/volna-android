@@ -117,7 +117,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       chatId: widget.chatId,
       chatTitle: widget.chatTitle,
       onSearchTap: () => _soon('Поиск доступен в самом чате: откройте его и нажмите лупу'),
-      onWallpaperTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatSettingsScreen())),
+      onWallpaperTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatSettingsScreen())),
     );
   }
 
@@ -178,7 +178,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   List<Widget> _headerButtons() {
     if (_isChannel) {
       return [
-        _headerButton(VolnaThemeManager.instance.current, Icons.podcast, 'Трансляция',
+        _headerButton(VolnaThemeManager.instance.current, Icons.wifi_tethering, 'Трансляция',
             () => _soon('Трансляции Volna появятся в ближайших обновлениях')),
         _headerButton(VolnaThemeManager.instance.current, _muted ? Icons.notifications_off : Icons.notifications_active,
             'Звук', _toggleMute),
@@ -482,7 +482,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                 : null,
             child: path != null
                 ? Image.file(File(path), fit: BoxFit.cover)
-                : Center(CircularProgressIndicator(strokeWidth: 2, color: theme.primary)),
+                : Center(child: CircularProgressIndicator(strokeWidth: 2, color: theme.primary)),
           );
         }
         final Map<String, dynamic>? vid = kind == 'messageVideo'
