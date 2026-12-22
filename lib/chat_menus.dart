@@ -21,8 +21,8 @@ class ChatFloatingMenus {
     final dynamic mf = chat?['notification_settings']?['mute_for'] ?? 0;
     bool muted = mf is int && mf > 0;
 
-    Widget item(String value, IconData icon, String label, {bool danger = false, bool chevron = false}) =>
-        PopupMenuItem(
+    PopupMenuItem<String> item(String value, IconData icon, String label, {bool danger = false, bool chevron = false}) =>
+        PopupMenuItem<String>(
           value: value,
           child: Row(
             children: [
