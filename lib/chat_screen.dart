@@ -164,11 +164,10 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _renderMessageBody(Map<String, dynamic> msg, bool isOutgoing) {
     final c = msg['content'] as Map<String, dynamic>?;
     final kind = c?['@type']?.toString() ?? '';
-    final cfg = ChatSettingsManager.instance;
     final theme = VolnaThemeManager.instance.current;
 
     if (kind == 'messageText') {
-      return Text(c?['text']?['text']?.toString() ?? '', style: TextStyle(fontSize: cfg.messageFontSize));
+      return Text(c?['text']?['text']?.toString() ?? '', style: const TextStyle(fontSize: 16));
     }
     if (kind == 'messagePhoto') {
       final sizes = c?['photo']?['sizes'] as List<dynamic>? ?? [];
@@ -182,7 +181,7 @@ class _ChatScreenState extends State<ChatScreen> {
           )
         else
           const SizedBox(width: 180, height: 120, child: Center(child: CircularProgressIndicator())),
-        if (cap.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(cap, style: TextStyle(fontSize: cfg.messageFontSize))),
+        if (cap.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(cap, style: const TextStyle(fontSize: 16))),
       ]);
     }
     if (kind == 'messageSticker') {
@@ -195,12 +194,12 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (kind == 'messageVoiceNote') {
       final localPath = tgService.getFilePath(c?['voice_note']?['voice'] as Map<String, dynamic>?);
-      return VoiceMessagePlayer(filePath: localPath, durationSec: c?['voice_note']?['duration'] ?? 1, isOutgoing: isOutgoing);
+      return VoiceMessagePlayer(localPath: localPath, duration: c?['voice_note']?['duration'] ?? 1);
     }
     if (kind == 'messageVideoNote' || kind == 'messageVideo') {
       final fileObj = kind == 'messageVideoNote' ? c?['video_note']?['video'] : c?['video']?['video'];
       final dur = kind == 'messageVideoNote' ? (c?['video_note']?['duration'] ?? 3) : (c?['video']?['duration'] ?? 3);
-      return VideoCirclePlayer(filePath: tgService.getFilePath(fileObj as Map<String, dynamic>?), durationSec: dur);
+      return VideoCirclePlayer(localPath: tgService.getFilePath(fileObj as Map<String, dynamic>?), duration: dur);
     }
     if (kind == 'messageDocument') {
       final doc = c?['document'] as Map<String, dynamic>?;
@@ -216,9 +215,9 @@ class _ChatScreenState extends State<ChatScreen> {
       final aud = c?['audio'] as Map<String, dynamic>?;
       final title = aud?['title']?.toString() ?? aud?['file_name']?.toString() ?? 'Аудиозапись';
       final localPath = tgService.getFilePath(aud?['audio'] as Map<String, dynamic>?);
-      return VoiceMessagePlayer(filePath: localPath, durationSec: aud?['duration'] ?? 1, isOutgoing: isOutgoing);
+      return VoiceMessagePlayer(localPath: localPath, duration: aud?['duration'] ?? 1);
     }
-    return Text(_extractCaptionOrText(msg), style: TextStyle(fontSize: cfg.messageFontSize));
+    return Text(_extractCaptionOrText(msg), style: const TextStyle(fontSize: 16));
   }
 
   PreferredSizeWidget _buildTopBar(dynamic theme, String statusSub) {
@@ -279,7 +278,7 @@ class _ChatScreenState extends State<ChatScreen> {
             chatId: widget.chatId,
             chatTitle: widget.chatTitle,
             onSearchTap: () => setState(() => _isSearching = true),
-            onWallpaperTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatSettingsScreen())),
+            onWallpaperTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatSettingsScreen())),
           ),
         ),
       ],
@@ -345,7 +344,7 @@ class _ChatScreenState extends State<ChatScreen> {
         padding: const EdgeInsets.only(right: 18),
         decoration: BoxDecoration(
           color: theme.primary.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(ChatSettingsManager.instance.bubbleRadius),
+          borderRadius: BorderRadius.circular(18),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -367,7 +366,7 @@ class _ChatScreenState extends State<ChatScreen> {
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: _highlightedMsgId == id ? theme.primary.withValues(alpha: 0.25) : theme.surfaceBg,
-            borderRadius: BorderRadius.circular(ChatSettingsManager.instance.bubbleRadius),
+            borderRadius: BorderRadius.circular(18),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -450,7 +449,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([tgService, VolnaThemeManager.instance, ChatSettingsManager.instance]),
+      listenable: Listenable.merge([tgService, VolnaThemeManager.instance]),
       builder: (context, _) {
         final theme = VolnaThemeManager.instance.current;
         final chat = tgService.chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
@@ -495,15 +494,15 @@ class _ChatScreenState extends State<ChatScreen> {
               if (_showMediaPanel)
                 SizedBox(
                   height: 220,
-                  child: ChatMediaPanel(
+                  child: MediaPickerPanel(
                     tgService: tgService,
                     chatId: widget.chatId,
-                    onSelectEmoji: (e) => _msgCtrl.text += e,
-                    onSendSticker: (id) => tgService.sendStickerMessage(widget.chatId, id),
-                    onSendGif: (id) => tgService.sendAnimationMessage(widget.chatId, id),
-                    onSendPostcard: (card) async {
-                      final p = await PostcardGenerator.generatePostcardFile(card);
-                      tgService.sendPhotoMessage(widget.chatId, p, '🎁 ${card.title}');
+                    onEmojiSelected: (e) => _msgCtrl.text += e,
+                    onPostcardSelected: (card) {
+                      Future<String> future = PostcardGenerator.renderToPng(card);
+                      future.then((path) {
+                        tgService.sendPhotoMessage(widget.chatId, path, 'Открытка: ${card.title}');
+                      });
                     },
                   ),
                 ),
