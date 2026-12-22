@@ -24,6 +24,8 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _msgCtrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
+  int? _highlightedMsgId;
   final _searchCtrl = TextEditingController();
   final ImagePicker _picker = ImagePicker();
   final AudioRecorder _audioRecorder = AudioRecorder();
@@ -62,6 +64,21 @@ class _ChatScreenState extends State<ChatScreen> {
     _msgCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
+void _scrollToMessage(int targetId, List<Map<String, dynamic>> msgs) {
+    final idx = msgs.indexWhere((m) => m['id'] == targetId);
+    if (idx < 0 || !_scrollCtrl.hasClients) return;
+    _scrollCtrl.animateTo(
+      idx * 74.0,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOut,
+    );
+    setState(() => _highlightedMsgId = targetId);
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (mounted && _highlightedMsgId == targetId) {
+        setState(() => _highlightedMsgId = null);
+      }
+    });
+  }
   }
 
   void _showModeHint(String text) {
@@ -305,6 +322,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
                         return ListView.builder(
                           reverse: true,
+                          controller: _scrollCtrl,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           itemCount: msgs.length,
                           itemBuilder: (context, i) {
@@ -364,48 +382,97 @@ class _ChatScreenState extends State<ChatScreen> {
                                     decoration: BoxDecoration(color: theme.surfaceBg, borderRadius: BorderRadius.circular(16)),
                                     child: Text(_fmtDate(date), style: TextStyle(fontSize: 12.5, color: theme.isDark ? Colors.white70 : Colors.black54)),
                                   ),
-                                Align(
-                                  alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                                  child: GestureDetector(
-                                    onTap: () => MessageActionsOverlay.show(
-                                      context: context,
-                                      tgService: tgService,
-                                      chatId: widget.chatId,
-                                      chatTitle: widget.chatTitle,
-                                      message: m,
-                                      isRead: isRead,
-                                      onReply: () => setState(() {
+                                                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 250),
+                                  color: _highlightedMsgId == msgId
+                                      ? theme.primary.withValues(alpha: 0.16)
+                                      : Colors.transparent,
+                                  child: Dismissible(
+                                    key: ValueKey('swipe_$msgId'),
+                                    direction: DismissDirection.endToStart,
+                                    confirmDismiss: (_) async {
+                                      setState(() {
                                         _editingMessage = null;
                                         _replyingMessage = m;
-                                      }),
-                                      onEdit: () => setState(() {
-                                        _replyingMessage = null;
-                                        _editingMessage = m;
-                                        _msgCtrl.text = _msgText(m);
-                                      }),
+                                      });
+                                      return false;
+                                    },
+                                    background: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(right: 16),
+                                        child: Icon(Icons.reply, color: theme.primary),
+                                      ),
                                     ),
-                                    child: Container(
-                                      margin: const EdgeInsets.symmetric(vertical: 3),
-                                      padding: isCircle ? const EdgeInsets.all(6) : const EdgeInsets.fromLTRB(13, 8, 11, 6),
-                                      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78, minWidth: 68),
-                                      decoration: isCircle
-                                          ? null
-                                          : BoxDecoration(
-                                              gradient: LinearGradient(colors: isMe ? theme.myBubbleGradient : theme.peerBubbleGradient),
-                                              borderRadius: BorderRadius.only(
-                                                topLeft: Radius.circular(cfg.bubbleRadius),
-                                                topRight: Radius.circular(cfg.bubbleRadius),
-                                                bottomLeft: Radius.circular(isMe ? cfg.bubbleRadius : 5),
-                                                bottomRight: Radius.circular(isMe ? 5 : cfg.bubbleRadius),
-                                              ),
-                                              border: Border.all(color: isMe ? theme.primary.withValues(alpha: 0.55) : theme.secondary.withValues(alpha: 0.45)),
-                                            ),
-                                      child: IntrinsicWidth(
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                                          children: [
-                                            body,
+                                    child: Align(
+                                      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                                      child: GestureDetector(
+                                        onTap: () => MessageActionsOverlay.show(
+                                          context: context,
+                                          tgService: tgService,
+                                          chatId: widget.chatId,
+                                          chatTitle: widget.chatTitle,
+                                          message: m,
+                                          isRead: isRead,
+                                          onReply: () => setState(() {
+                                            _editingMessage = null;
+                                            _replyingMessage = m;
+                                          }),
+                                          onEdit: () => setState(() {
+                                            _replyingMessage = null;
+                                            _editingMessage = m;
+                                            _msgCtrl.text = _msgText(m);
+                                          }),
+                                        ),
+                                        child: Container(
+                                          margin: const EdgeInsets.symmetric(vertical: 3),
+                                          padding: isCircle ? const EdgeInsets.all(6) : const EdgeInsets.fromLTRB(13, 8, 11, 6),
+                                          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78, minWidth: 68),
+                                          decoration: isCircle
+                                              ? null
+                                              : BoxDecoration(
+                                                  gradient: LinearGradient(colors: isMe ? theme.myBubbleGradient : theme.peerBubbleGradient),
+                                                  borderRadius: BorderRadius.only(
+                                                    topLeft: Radius.circular(cfg.bubbleRadius),
+                                                    topRight: Radius.circular(cfg.bubbleRadius),
+                                                    bottomLeft: Radius.circular(isMe ? cfg.bubbleRadius : 5),
+                                                    bottomRight: Radius.circular(isMe ? 5 : cfg.bubbleRadius),
+                                                  ),
+                                                  border: Border.all(color: isMe ? theme.primary.withValues(alpha: 0.55) : theme.secondary.withValues(alpha: 0.45)),
+                                                ),
+                                          child: IntrinsicWidth(
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                                              children: [
+                                                if (tgService.getReplyTarget(m) case final target?)
+                                                  GestureDetector(
+                                                    onTap: () => _scrollToMessage(target['id'] as int, msgs),
+                                                    child: Container(
+                                                      margin: const EdgeInsets.only(bottom: 5),
+                                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                      decoration: BoxDecoration(
+                                                        color: theme.primary.withValues(alpha: 0.12),
+                                                        borderRadius: BorderRadius.circular(8),
+                                                        border: Border(left: BorderSide(color: theme.primary, width: 3)),
+                                                      ),
+                                                      child: Text(
+                                                        _msgText(target),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                        style: TextStyle(fontSize: 12, color: theme.isDark ? Colors.white70 : Colors.black87),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                body,
+            ), // это закрывает старый Align
+          ),   // <-- ДОБАВИТЬ (закрывает Dismissible)
+        ),     // <-- ДОБАВИТЬ (закрывает AnimatedContainer)
+      ],
+    );
+  },
+),
+
                                             if (reactions.isNotEmpty) ...[
                                               const SizedBox(height: 6),
                                               Wrap(
