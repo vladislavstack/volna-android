@@ -93,7 +93,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     'Удалить',
   ];
 
-  Widget _appIconItem(dynamic theme, Widget child) {
+  Widget _card(dynamic theme, Widget child) {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
@@ -239,10 +239,10 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       Text('Знаешь, который час?', style: TextStyle(fontSize: cfg.messageFontSize)),
-                                      const SizedBox(width: 8),
-                                      Text('11:06', style: TextStyle(fontSize: 10.5, color: subColor)),
-                                  ],
-                                ),
+                                      const SizedBox(width: 8),                                      Text('11:06', style: TextStyle(fontSize: 10.5, color: subColor)),
+                                    ],
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -612,6 +612,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                       trailing: Text('Встроенный', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold)),
                     ),
                   ],
+                  ],
                 ),
               ),
               _card(
@@ -662,7 +663,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     );
   }
 
-  Widget _appIconItem(VolnaThemeConfig theme, ChatAppearanceManager cfg, int idx, String title, Color color, IconData icon) {
+  Widget _appIconItem(dynamic theme, ChatAppearanceManager cfg, int idx, String title, Color color, IconData icon) {
     final bool selected = cfg.appIconIndex == idx;
     return GestureDetector(
       onTap: () => cfg.update(() => cfg.appIconIndex = idx),
