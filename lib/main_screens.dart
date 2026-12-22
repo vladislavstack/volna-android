@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'main.dart';
-import 'telegram_service.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
 
@@ -302,95 +301,6 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class PeerProfileScreen extends StatelessWidget {
-  final TelegramService tgService;
-  final int chatId;
-  final String chatTitle;
-  final String? avatarPath;
-
-  const PeerProfileScreen({
-    super.key,
-    required this.tgService,
-    required this.chatId,
-    required this.chatTitle,
-    this.avatarPath,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = VolnaThemeManager.instance.current;
-    final chatObj = tgService.chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == chatId, orElse: () => null);
-    final sub = tgService.getChatSubtitle(chatObj);
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Профиль')),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Center(
-            child: CircleAvatar(
-              radius: 56,
-              backgroundColor: theme.secondary.withValues(alpha: 0.3),
-              backgroundImage: avatarPath != null ? FileImage(File(avatarPath!)) : null,
-              child: avatarPath == null
-                  ? Text(
-                      chatTitle.isNotEmpty ? chatTitle[0].toUpperCase() : '?',
-                      style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: theme.primary),
-                    )
-                  : null,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Center(child: Text(chatTitle, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))),
-          if (sub.isNotEmpty)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(sub, style: TextStyle(color: theme.primary, fontSize: 14)),
-              ),
-            ),
-          const SizedBox(height: 24),
-          Card(
-            color: theme.surfaceBg,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            child: Column(
-              children: [
-                ListTile(
-                  leading: Icon(Icons.notifications_off_outlined, color: theme.primary),
-                  title: const Text('Отключить уведомления'),
-                  onTap: () {
-                    tgService.toggleChatMute(chatId, true);
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Уведомления отключены')));
-                  },
-                ),
-                const Divider(height: 1, indent: 56),
-                ListTile(
-                  leading: const Icon(Icons.cleaning_services_outlined, color: Colors.orangeAccent),
-                  title: const Text('Очистить историю чата'),
-                  onTap: () {
-                    tgService.clearChatHistory(chatId);
-                    Navigator.pop(context);
-                  },
-                ),
-                const Divider(height: 1, indent: 56),
-                ListTile(
-                  leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                  title: const Text('Удалить чат', style: TextStyle(color: Colors.redAccent)),
-                  onTap: () {
-                    tgService.deleteChat(chatId);
-                    Navigator.pop(context);
-                    Navigator.pop(context);
-                  },
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
