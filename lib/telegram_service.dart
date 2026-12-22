@@ -1075,4 +1075,13 @@ class TelegramService extends ChangeNotifier {
           'supports_streaming': true,
         },
       });
+  Map<String, dynamic>? getReplyTarget(Map<String, dynamic> msg) {
+    final rId = msg['reply_to']?['message_id'] ?? msg['reply_to_message_id'] ?? 0;
+    if (rId == 0) return null;
+    return activeChatMessages.cast<Map<String, dynamic>?>().firstWhere(
+          (m) => m?['id'] == rId,
+          orElse: () => null,
+        );
+  }
+
 }
