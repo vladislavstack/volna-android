@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io'as io;
+import 'dart:io' as io;
 import 'package:flutter/foundation.dart';
 import 'package:handy_tdlib_next/handy_tdlib_next.dart';
 import 'package:path_provider/path_provider.dart';
@@ -20,6 +20,10 @@ class TelegramService extends ChangeNotifier {
 
   Map<String, dynamic>? currentUser;
   List<Map<String, dynamic>> chats = [];
+  List<Map<String, dynamic>> chatFolders = [];
+  int selectedFolderId = 0;
+  final Map<int, Map<String, dynamic>?> pinnedMessages = {};
+
   final Map<int, Map<String, dynamic>> usersCache = {};
   final Set<int> _requestedUsers = {};
   List<int> contactUserIds = [];
@@ -139,6 +143,26 @@ class TelegramService extends ChangeNotifier {
     });
   }
 
+  void selectChatFolder(int folderId) {
+    selectedFolderId = folderId;
+    if (folderId == 0) {
+      _send({'@type': 'loadChats', 'chat_list': {'@type': 'chatListMain'}, 'limit': 50});
+    } else {
+      _send({'@type': 'loadChats', 'chat_list': {'@type': 'chatListFolder', 'chat_folder_id': folderId}, 'limit': 50});
+    }
+    notifyListeners();
+  }
+
+  List<Map<String, dynamic>> getFilteredChats() {
+    if (selectedFolderId == 0) return chats;
+    return chats.where((c) {
+      final positions = c['positions'] as List<dynamic>? ?? [];
+      return positions.any((p) =>
+          p['list']?['@type'] == 'chatListFolder' &&
+          p['list']?['chat_folder_id'] == selectedFolderId);
+    }).toList();
+  }
+
   Future<void> _handleUpdate(Map<String, dynamic> u) async {
     final type = u['@type'];
     if (type == 'updateConnectionState') {
@@ -168,7 +192,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.51.0',
+          'application_version': '2.18.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -190,11 +214,32 @@ class TelegramService extends ChangeNotifier {
         loadChats();
       } else if (stType == 'authorizationStateClosed') {
         chats.clear();
+        chatFolders.clear();
         contactUserIds.clear();
         currentUser = null;
         authState = 'loading';
         notifyListeners();
         await init();
+      }
+    } else if (type == 'updateChatFolders') {
+      chatFolders = (u['chat_folders'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      notifyListeners();
+    } else if (type == 'updateChatPinnedMessage') {
+      final int cId = u['chat_id'] ?? 0;
+      final int pId = u['pinned_message_id'] ?? 0;
+      if (pId == 0) {
+        pinnedMessages[cId] = null;
+        notifyListeners();
+      } else {
+        _send({'@type': 'getChatPinnedMessage', 'chat_id': cId});
+      }
+    } else if (type == 'message') {
+      final int cId = u['chat_id'] ?? 0;
+      if (u['is_pinned'] == true) {
+        pinnedMessages[cId] = u;
+        notifyListeners();
       }
     } else if (type == 'updateUser') {
       final user = u['user'] as Map<String, dynamic>;
@@ -254,9 +299,7 @@ class TelegramService extends ChangeNotifier {
       }
       _sortChats();
       notifyListeners();
-    }
-
-     else if (type == 'updateChatLastMessage') {
+    } else if (type == 'updateChatLastMessage') {
       final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
       if (idx >= 0) {
         chats[idx]['last_message'] = u['last_message'];
@@ -267,7 +310,15 @@ class TelegramService extends ChangeNotifier {
     } else if (type == 'updateChatPosition') {
       final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
       if (idx >= 0 && u['position'] != null) {
-        chats[idx]['positions'] = [u['position']];
+        final existing = List<dynamic>.from(chats[idx]['positions'] as List<dynamic>? ?? []);
+        final newPos = u['position'] as Map<String, dynamic>;
+        existing.removeWhere((p) =>
+            p['list']?['@type'] == newPos['list']?['@type'] &&
+            p['list']?['chat_folder_id'] == newPos['list']?['chat_folder_id']);
+        if ((newPos['order']?.toString() ?? '0') != '0') {
+          existing.add(newPos);
+        }
+        chats[idx]['positions'] = existing;
         _sortChats();
         notifyListeners();
       }
@@ -418,7 +469,7 @@ class TelegramService extends ChangeNotifier {
   }
 
   void logOut() => _send({'@type': 'logOut'});
-  void loadChats() => _send({'@type': 'loadChats', 'limit': 40});
+  void loadChats() => _send({'@type': 'loadChats', 'limit': 50});
 
   void loadMeAndContacts() {
     currentUser = null;
@@ -449,6 +500,7 @@ class TelegramService extends ChangeNotifier {
     NotificationService.clearChatNotifications(chatId);
     notifyListeners();
     _send({'@type': 'openChat', 'chat_id': chatId});
+    _send({'@type': 'getChatPinnedMessage', 'chat_id': chatId});
     _send({'@type': 'getChatHistory', 'chat_id': chatId, 'from_message_id': 0, 'offset': 0, 'limit': 50, 'only_local': false});
   }
 
@@ -518,7 +570,7 @@ class TelegramService extends ChangeNotifier {
           'text': {'@type': 'formattedText', 'text': text.trim()},
         },
       };
-       _offlineQueue.add({'temp_id': tempId, 'chat_id': chatId, 'text': text.trim(), 'date': nowSec});
+      _offlineQueue.add({'temp_id': tempId, 'chat_id': chatId, 'text': text.trim(), 'date': nowSec});
       _saveOfflineQueue();
       if (chatId == activeChatId) {
         activeChatMessages.insert(0, offlineMsg);
@@ -559,8 +611,20 @@ class TelegramService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void pinMessage(int chatId, int msgId) =>
-      _send({'@type': 'pinChatMessage', 'chat_id': chatId, 'message_id': msgId, 'disable_notification': false, 'only_for_self': false});
+  void pinMessage(int chatId, int msgId) {
+    _send({'@type': 'pinChatMessage', 'chat_id': chatId, 'message_id': msgId, 'disable_notification': false, 'only_for_self': false});
+    final idx = activeChatMessages.indexWhere((m) => m['id'] == msgId);
+    if (idx >= 0) {
+      pinnedMessages[chatId] = activeChatMessages[idx];
+      notifyListeners();
+    }
+  }
+
+  void unpinMessage(int chatId, int msgId) {
+    _send({'@type': 'unpinChatMessage', 'chat_id': chatId, 'message_id': msgId});
+    pinnedMessages[chatId] = null;
+    notifyListeners();
+  }
 
   void forwardMessages(int toChatId, int fromChatId, List<int> ids) =>
       _send({'@type': 'forwardMessages', 'chat_id': toChatId, 'from_chat_id': fromChatId, 'message_ids': ids, 'send_copy': false, 'remove_caption': false});
