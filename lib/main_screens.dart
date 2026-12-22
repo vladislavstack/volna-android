@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'main.dart';
 import 'chat_screen.dart';
 import 'account_screen.dart';
+import 'chat_settings_screen.dart';
 import 'theme_manager.dart';
 import 'update_and_video.dart';
 
@@ -74,58 +75,6 @@ class _SettingsTabState extends State<SettingsTab> {
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Icon(icon, color: color, size: 20),
-    );
-  }
-
-  void _openChatThemesSheet() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: VolnaThemeManager.instance.current.surfaceBg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) {
-        return ListenableBuilder(
-          listenable: VolnaThemeManager.instance,
-          builder: (ctx, __) {
-            final tm = VolnaThemeManager.instance;
-            final theme = tm.current;
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Настройки чатов и темы', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
-                    const SizedBox(height: 6),
-                    Text('Выберите цветовую тему оформления приложения:', style: TextStyle(fontSize: 13, color: theme.isDark ? Colors.white60 : Colors.black54)),
-                    const SizedBox(height: 12),
-                    ...VolnaThemeManager.presets.map((preset) {
-                      final bool selected = theme.id == preset.id;
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: LinearGradient(colors: [preset.primary, preset.secondary]),
-                            border: Border.all(color: selected ? (theme.isDark ? Colors.white : Colors.black) : Colors.transparent, width: 2.5),
-                          ),
-                        ),
-                        title: Text(preset.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        trailing: selected
-                            ? Icon(Icons.check_circle, color: theme.primary)
-                            : Icon(Icons.circle_outlined, color: theme.isDark ? Colors.white24 : Colors.black26),
-                        onTap: () => tm.setTheme(preset),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
     );
   }
 
@@ -419,9 +368,9 @@ class _SettingsTabState extends State<SettingsTab> {
                   ListTile(
                     leading: _iconBadge(Icons.chat_bubble_outline, const Color(0xFF38BDF8)),
                     title: const Text('Настройки чатов', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Обои, неоновый режим, тема: ${theme.name}', style: TextStyle(color: subColor, fontSize: 12.5)),
+                    subtitle: Text('Обои, размер текста, тема: ${theme.name}', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: _openChatThemesSheet,
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatSettingsScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.lock_outline, const Color(0xFF34D399)),
