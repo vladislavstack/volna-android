@@ -19,6 +19,8 @@ class TelegramService extends ChangeNotifier {
   String? _lastPrivacyKey;
 
   String authState = 'loading';
+  // Длина кода подтверждения из authorizationStateWaitCode (обычно 5, бывает 6)
+  int codeLength = 5;
   String connectionStatus = 'connecting';
   String? errorMessage;
   String? emailPattern;
@@ -279,7 +281,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.109.0',
+          'application_version': '3.101.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -290,6 +292,7 @@ class TelegramService extends ChangeNotifier {
         notifyListeners();
       } else if (stType == 'authorizationStateWaitCode') {
         authState = 'wait_code';
+        codeLength = (st['code_info']?['type']?['length'] as num?)?.toInt() ?? 5;
         notifyListeners();
       } else if (stType == 'authorizationStateWaitPassword') {
         authState = 'wait_password';
@@ -300,6 +303,7 @@ class TelegramService extends ChangeNotifier {
         notifyListeners();
         loadMeAndContacts();
         loadChats(limit: 100);
+        _flushOfflineQueue();
       } else if (stType == 'authorizationStateClosed') {
         chats.clear();
         chatFolders.clear();
@@ -721,6 +725,9 @@ class TelegramService extends ChangeNotifier {
   void logOut() => _send({'@type': 'logOut'});
 
   void loadChats({int limit = 100}) {
+    // loadChats требует авторизацию: без неё TDLib вернёт 401 "Unauthorized",
+    // который раньше висел красной строкой на экране входа.
+    if (authState != 'ready') return;
     _loadingMoreChats = true;
     _send({'@type': 'loadChats', 'chat_list': {'@type': 'chatListMain'}, 'limit': limit});
   }
@@ -811,6 +818,7 @@ class TelegramService extends ChangeNotifier {
 
   Future<void> _flushOfflineQueue() async {
     if (_offlineQueue.isEmpty) return;
+    if (authState != 'ready') return;
     final items = List<Map<String, dynamic>>.from(_offlineQueue);
     _offlineQueue.clear();
     await _saveOfflineQueue();
