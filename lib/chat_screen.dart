@@ -171,12 +171,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   if (_isSearching)
                     Padding(
                       padding: const EdgeInsets.all(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: BoxDecoration(color: theme.surfaceBg, borderRadius: BorderRadius.circular(28), border: Border.all(color: theme.primary)),
-                        child: Row(
-                          children: [
-                            Icon(Icons.search, color: theme.primary),
+                      
                             const SizedBox(width: 8),
                             Expanded(child: TextField(controller: _searchCtrl, autofocus: true, decoration: const InputDecoration(hintText: 'Поиск...', border: InputBorder.none))),
                             IconButton(
