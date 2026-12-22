@@ -16,6 +16,7 @@ class TelegramService extends ChangeNotifier {
   bool _isAppForeground = true;
   bool _loadingMoreChats = false;
   int _lastRequestedOldestMsgId = -1;
+  String? _lastPrivacyKey;
 
   String authState = 'loading';
   String connectionStatus = 'connecting';
@@ -36,6 +37,11 @@ class TelegramService extends ChangeNotifier {
   List<int> contactUserIds = [];
   List<Map<String, dynamic>> stickerSets = [];
   List<Map<String, dynamic>> savedAnimations = [];
+
+  List<Map<String, dynamic>> activeSessions = [];
+  int inactiveSessionTtlDays = 365;
+  int accountTtlDays = 548;
+  final Map<String, String> privacyRules = {};
 
   int? activeChatId;
   List<Map<String, dynamic>> activeChatMessages = [];
@@ -266,7 +272,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.83.0',
+          'application_version': '3.53.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -565,6 +571,21 @@ class TelegramService extends ChangeNotifier {
         activeChatMessages.removeWhere((m) => (u['message_ids'] as List<dynamic>? ?? []).contains(m['id']));
         notifyListeners();
       }
+    } else if (type == 'sessions') {
+      activeSessions = (u['sessions'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      inactiveSessionTtlDays = u['inactive_session_ttl_days'] ?? 365;
+      notifyListeners();
+    } else if (type == 'accountTtl') {
+      accountTtlDays = u['days'] ?? 548;
+      notifyListeners();
+    } else if (type == 'userPrivacySettingRules') {
+      final rules = u['rules'] as List<dynamic>? ?? [];
+      final firstType = rules.isNotEmpty ? (rules.first['@type']?.toString() ?? '') : '';
+      final val = firstType == 'userPrivacySettingRuleAllowAll'
+          ? 'Все'
+          : (firstType == 'userPrivacySettingRuleAllowContacts' ? 'Контакты' : 'Никто');
+      if (_lastPrivacyKey != null) privacyRules[_lastPrivacyKey!] = val;
+      notifyListeners();
     } else if (type == 'error') {
       _loadingMoreChats = false;
       final msg = u['message']?.toString() ?? '';
@@ -720,7 +741,7 @@ class TelegramService extends ChangeNotifier {
       final int tempId = item['temp_id'] as int;
       final String text = item['text']?.toString() ?? '';
       if (cId == activeChatId) {
-        activeChatMessages.removeWhere((m) => m['id'] == tempId);
+activeChatMessages.removeWhere((m) => m['id'] == tempId);
       }
       sendTextMessage(cId, text);
     }
@@ -910,6 +931,67 @@ class TelegramService extends ChangeNotifier {
         'photo': {'@type': 'inputChatPhotoStatic', 'photo': {'@type': 'inputFileLocal', 'path': path}},
       });
 
+  void loadActiveSessions() => _send({'@type': 'getActiveSessions'});
+
+  void terminateSession(int sessionId) {
+    _send({'@type': 'terminateSession', 'session_id': sessionId});
+    activeSessions.removeWhere((s) => s['id'] == sessionId);
+    notifyListeners();
+  }
+
+  void terminateAllOtherSessions() {
+    _send({'@type': 'terminateAllOtherSessions'});
+    activeSessions.removeWhere((s) => s['is_current'] != true);
+    notifyListeners();
+  }
+
+  void setInactiveSessionTtl(int days) {
+    inactiveSessionTtlDays = days;
+    _send({'@type': 'setInactiveSessionTtl', 'inactive_session_ttl_days': days});
+    notifyListeners();
+  }
+
+  void loadPrivacySettings() {
+    _send({'@type': 'getAccountTtl'});
+    for (final k in [
+      'userPrivacySettingShowPhoneNumber',
+      'userPrivacySettingShowStatus',
+      'userPrivacySettingShowProfilePhoto',
+      'userPrivacySettingShowLinkInForwardedMessages',
+      'userPrivacySettingAllowCalls',
+      'userPrivacySettingAllowChatInvites',
+      'userPrivacySettingShowBirthdate',
+      'userPrivacySettingShowBio',
+    ]) {
+      _lastPrivacyKey = k;
+      _send({'@type': 'getUserPrivacySettingRules', 'setting': {'@type': k}});
+    }
+  }
+
+  void setPrivacyRule(String settingType, String mode) {
+    privacyRules[settingType] = mode;
+    final ruleType = mode == 'Все'
+        ? 'userPrivacySettingRuleAllowAll'
+        : (mode == 'Контакты' ? 'userPrivacySettingRuleAllowContacts' : 'userPrivacySettingRuleRestrictAll');
+    _send({
+      '@type': 'setUserPrivacySettingRules',
+      'setting': {'@type': settingType},
+      'rules': {
+        '@type': 'userPrivacySettingRules',
+        'rules': [
+          {'@type': ruleType}
+        ],
+      },
+    });
+    notifyListeners();
+  }
+
+  void setAccountTtl(int days) {
+    accountTtlDays = days;
+    _send({'@type': 'setAccountTtl', 'ttl': {'@type': 'accountTtl', 'days': days}});
+    notifyListeners();
+  }
+
   void sendPhotoMessage(int chatId, String path, String cap) => _send({
         '@type': 'sendMessage',
         'chat_id': chatId,
@@ -942,13 +1024,12 @@ class TelegramService extends ChangeNotifier {
 
   void sendVoiceMessage(int chatId, String path, int dur) => _send({
         '@type': 'sendMessage',
-        'chat_id': chatId,
-        'input_message_content': {
-          '@type': 'inputMessageVoiceNote',
-          'voice_note': {'@type': 'inputFileLocal', 'path': path},
-          'duration': dur > 0 ? dur : 1,
-        },
-      });
+        'chat_id': chatId,          'input_message_content': {
+            '@type': 'inputMessageVoiceNote',
+            'voice_note': {'@type': 'inputFileLocal', 'path': path},
+            'duration': dur > 0 ? dur : 1,
+          },
+        });
 
   void sendVideoNoteMessage(int chatId, String path, int dur) => _send({
         '@type': 'sendMessage',
