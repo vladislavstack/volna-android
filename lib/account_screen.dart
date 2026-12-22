@@ -158,7 +158,7 @@ class _AccountScreenState extends State<AccountScreen> {
         final phone = u?['phone_number']?.toString() ?? '';
         final username = u?['usernames']?['editable_username']?.toString() ?? '';
         final avatar = tgService.getFilePath(u?['profile_photo']?['small'] as Map<String, dynamic>?);
-        final int remainingBio = (140 - _bioCtrl.text.length).clamp(0, 140);
+        final int remainingBio = (140 - _bioCtrl.text.length).clamp(0, 140) as int;
 
         final personalChannelTitle = _personalChatId == null
             ? 'Добавить'
