@@ -12,6 +12,7 @@ import 'media_panels.dart';
 import 'update_and_video.dart';
 import 'theme_manager.dart';
 import 'chat_settings_screen.dart';
+import 'chat_profile_screen.dart';
 class ChatScreen extends StatefulWidget {
   final int chatId;
   final String chatTitle;
@@ -52,6 +53,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     tgService.openChat(widget.chatId);
+    tgService.requestSupergroupFull(widget.chatId);
     _msgCtrl.addListener(() => setState(() {}));
     _searchCtrl.addListener(() => setState(() {}));
   }
@@ -229,7 +231,15 @@ class _ChatScreenState extends State<ChatScreen> {
               autofocus: true,
               decoration: const InputDecoration(hintText: 'Поиск в чате...', border: InputBorder.none),
             )
-          : Row(
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ChatProfileScreen(chatId: widget.chatId, chatTitle: widget.chatTitle, avatarPath: widget.avatarPath),
+                ),
+              ),
+              child: Row(
               children: [
                 CircleAvatar(
                   radius: 19,
@@ -252,6 +262,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ],
             ),
+          ),
       actions: [
         IconButton(
           icon: Icon(_isSearching ? Icons.close : Icons.search),
@@ -262,20 +273,89 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         IconButton(
           icon: const Icon(Icons.more_vert),
-          onPressed: () => ChatHeaderMenu.show(context: context, tgService: tgService, chatId: widget.chatId, chatTitle: widget.chatTitle),
+          onPressed: () => ChatFloatingMenus.showChatOptionsMenu(
+            context: context,
+            tgService: tgService,
+            chatId: widget.chatId,
+            chatTitle: widget.chatTitle,
+            onSearchTap: () => setState(() => _isSearching = true),
+            onWallpaperTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatSettingsScreen())),
+          ),
         ),
       ],
     );
   }
+  void _openLinkedChat() {
+    final int? lid = tgService.getLinkedChatId(widget.chatId);
+    if (lid == null || lid <= 0) {
+      tgService.requestSupergroupFull(widget.chatId);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Загружаю чат обсуждения — нажмите ещё раз через пару секунд')),
+      );
+      return;
+    }
+    final chat = tgService.chats
+        .cast<Map<String, dynamic>?>()
+        .firstWhere((c) => c?['id'] == lid, orElse: () => null);
+    final avatar = tgService.getFilePath(chat?['photo']?['small'] as Map<String, dynamic>?);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(chatId: lid, chatTitle: chat?['title']?.toString() ?? 'Обсуждение', avatarPath: avatar),
+      ),
+    );
+  }
+
   Widget _buildFeedRow(List<Map<String, dynamic>> items, int idx) {
     final m = items[idx];
     final int id = m['id'] ?? 0;
     final bool me = m['is_outgoing'] == true;
     final theme = VolnaThemeManager.instance.current;
     final target = tgService.getReplyTarget(m);
+    final reactions = tgService.getReactionsForMessage(m);
+    final chat = tgService.chats
+        .cast<Map<String, dynamic>?>()
+        .firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
+    final String chatType = chat?['type']?['@type']?.toString() ?? '';
+    final bool isChannel = chatType == 'chatTypeSupergroup' && (chat?['type']?['is_channel'] == true);
+    final bool isGroupLike = chatType == 'chatTypeSupergroup' || chatType == 'chatTypeBasicGroup';
+    final int views = (m['interaction_info']?['view_count'] ?? 0) as int;
+    final int? msgDate = m['date'] as int?;
+
+    // Автор: пользователь (группы) или канал (посты каналов)
+    String authorName = '';
+    final sender = m['sender_id'] as Map<String, dynamic>?;
+    if (!me) {
+      if (sender?['@type'] == 'messageSenderUser') {
+        authorName = tgService.getUserName((sender?['user_id'] ?? 0) as int);
+      } else if (sender?['@type'] == 'messageSenderChat') {
+        final sChat = tgService.chats
+            .cast<Map<String, dynamic>?>()
+            .firstWhere((c) => c?['id'] == sender?['chat_id'], orElse: () => null);
+        authorName = sChat?['title']?.toString() ?? '';
+      }
+    }
+
     return Dismissible(
       key: ValueKey('row_$id'),
       direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
+        padding: const EdgeInsets.only(right: 18),
+        decoration: BoxDecoration(
+          color: theme.primary.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(ChatSettingsManager.instance.bubbleRadius),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.reply, color: theme.primary),
+            const SizedBox(width: 6),
+            Text('Ответить', style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
       confirmDismiss: (_) async {
         setState(() { _editingMessage = null; _replyingMessage = m; });
         return false;
@@ -297,7 +377,70 @@ class _ChatScreenState extends State<ChatScreen> {
                   onTap: () => _jumpToReply(target['id'] as int, items),
                   child: Text(_extractCaptionOrText(target), style: TextStyle(color: theme.primary, fontSize: 12)),
                 ),
+              if (authorName.isNotEmpty && (isChannel || isGroupLike)) ...[
+                Text(authorName, style: TextStyle(color: theme.primary, fontSize: 12.5, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 2),
+              ],
               _renderMessageBody(m, me),
+              if (reactions.isNotEmpty) ...[
+                const SizedBox(height: 5),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    for (final r in reactions)
+                      GestureDetector(
+                        onTap: () => tgService.toggleReaction(
+                            widget.chatId, id, (r['type']?['emoji'] ?? '👍').toString(), r['is_chosen'] == true),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: (r['is_chosen'] == true)
+                                ? theme.primary.withValues(alpha: 0.28)
+                                : theme.primary.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            '${(r['type']?['emoji'] ?? '👍')} ${r['total_count'] ?? 0}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: (r['is_chosen'] == true)
+                                  ? theme.primary
+                                  : (theme.isDark ? Colors.white70 : Colors.black54),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              if (isChannel) ...[
+                const SizedBox(height: 4),
+                GestureDetector(
+                  onTap: _openLinkedChat,
+                  child: Row(
+                    children: [
+                      Icon(Icons.chat_bubble_outline, size: 18, color: theme.primary),
+                      const SizedBox(width: 8),
+                      Text('Прокомментировать',
+                          style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600, fontSize: 14)),
+                      const Spacer(),
+                      const Icon(Icons.chevron_right, color: Colors.grey, size: 20),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 2),
+              Row(
+                children: [
+                  const Spacer(),
+                  if (isChannel && views > 0) ...[
+                    Text('👁 $views', style: const TextStyle(fontSize: 11.5, color: Colors.grey)),
+                    const SizedBox(width: 8),
+                  ],
+                  Text(_fmtClock(msgDate), style: const TextStyle(fontSize: 11.5, color: Colors.grey)),
+                ],
+              ),
             ],
           ),
         ),
