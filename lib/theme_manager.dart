@@ -90,6 +90,8 @@ class VolnaThemeManager extends ChangeNotifier {
   ];
 
   VolnaThemePreset current = presets.first;
+  // Авто-тёмная тема: ночью тёмная, днём светлая (19:00–08:00)
+  bool autoDark = false;
 
   Future<void> init() async {
     try {
@@ -97,6 +99,7 @@ class VolnaThemeManager extends ChangeNotifier {
       final file = File('${dir.path}/volna_theme.json');
       if (await file.exists()) {
         final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+        autoDark = data['auto_dark'] == true;
         final savedId = data['theme_id']?.toString();
         final found = presets.where((p) => p.id == savedId);
         if (found.isNotEmpty) {
@@ -105,16 +108,44 @@ class VolnaThemeManager extends ChangeNotifier {
         }
       }
     } catch (_) {}
+    if (autoDark) _applyAutoDark();
+  }
+
+  void setAutoDark(bool value) {
+    autoDark = value;
+    _applyAutoDark();
+    notifyListeners();
+    _persist();
+  }
+
+  void refreshAutoDark() {
+    if (!autoDark) return;
+    final bool wantDark = DateTime.now().hour >= 19 || DateTime.now().hour < 8;
+    if (wantDark != current.isDark) {
+      current = wantDark ? presets.where((p) => p.isDark).first : presets.where((p) => !p.isDark).first;
+      notifyListeners();
+    }
+  }
+
+  void _applyAutoDark() {
+    if (!autoDark) return;
+    final bool wantDark = DateTime.now().hour >= 19 || DateTime.now().hour < 8;
+    current = wantDark ? presets.where((p) => p.isDark).first : presets.where((p) => !p.isDark).first;
+  }
+
+  Future<void> _persist() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final file = File('${dir.path}/volna_theme.json');
+      await file.writeAsString(jsonEncode({'theme_id': current.id, 'auto_dark': autoDark}));
+    } catch (_) {}
   }
 
   Future<void> setTheme(VolnaThemePreset preset) async {
     current = preset;
+    autoDark = false;
     notifyListeners();
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final file = File('${dir.path}/volna_theme.json');
-      await file.writeAsString(jsonEncode({'theme_id': preset.id}));
-    } catch (_) {}
+    await _persist();
   }
 
   ThemeData buildThemeData() {
