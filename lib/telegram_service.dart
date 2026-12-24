@@ -56,6 +56,17 @@ class TelegramService extends ChangeNotifier {
   final Map<String, List<Map<String, dynamic>>> persistentReactions = {};
   final List<Map<String, dynamic>> _offlineQueue = [];
   Completer<Map<String, dynamic>>? _pendingChatCompleter;
+  // «Печатает...»: chatId -> userId, с автоочисткой через 5 секунд
+  final Map<int, int> typingUsers = {};
+  final Map<int, Timer> _typingTimers = {};
+  // Избранное (Saved Messages): чат с самим собой
+  int? selfChatId;
+  Map<String, int>? _pendingSaved;
+  // Серверный поиск по чату
+  List<Map<String, dynamic>> searchResults = [];
+  // Закреплённые и архивные чаты (локальный флаг + серверный вызов)
+  final Set<int> pinnedChatIds = {};
+  final Set<int> archivedChatIds = {};
   // Ожидающие ответов getChatHistory для превью аватаров (без отметки прочитанным)
   final Map<String, Completer<List<Map<String, dynamic>>>> _historyWaiters = {};
 
@@ -300,7 +311,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.108.0',
+          'application_version': '3.101.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -548,6 +559,15 @@ class TelegramService extends ChangeNotifier {
           notifyListeners();
         }
       }
+    } else if (type == 'chat' && (u['@extra']?.toString() ?? '') == 'selfchat') {
+      final int cId = u['id'] ?? 0;
+      if (cId > 0) selfChatId = cId;
+      final pending = _pendingSaved;
+      _pendingSaved = null;
+      if (cId > 0 && pending != null) {
+        forwardMessages(cId, pending['from']!, [pending['mid']!]);
+      }
+      notifyListeners();
     } else if (type == 'userFullInfo') {
       final String extra = u['@extra']?.toString() ?? '';
       if (extra.startsWith('userfull_')) {
@@ -582,6 +602,9 @@ class TelegramService extends ChangeNotifier {
             .toList();
         notifyListeners();
       }
+    } else if (type == 'messages' && (u['@extra']?.toString() ?? '') == 'srch') {
+      searchResults = (u['messages'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      notifyListeners();
     } else if (type == 'messages' && (u['@extra']?.toString() ?? '').startsWith('hist_')) {
       final List<Map<String, dynamic>> list = (u['messages'] as List<dynamic>? ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
@@ -691,6 +714,17 @@ class TelegramService extends ChangeNotifier {
         activeChatMessages.removeWhere((m) => (u['message_ids'] as List<dynamic>? ?? []).contains(m['id']));
         notifyListeners();
       }
+    } else if (type == 'updateChatUserTyping') {
+      final int cId = u['chat_id'] ?? 0;
+      final sender = u['sender_id'] as Map<String, dynamic>?;
+      final int uid = ((sender?['user_id'] ?? 0) as int?) ?? 0;
+      typingUsers[cId] = uid;
+      _typingTimers[cId]?.cancel();
+      _typingTimers[cId] = Timer(const Duration(seconds: 5), () {
+        typingUsers.remove(cId);
+        notifyListeners();
+      });
+      notifyListeners();
     } else if (type == 'sessions') {
       activeSessions = (u['sessions'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
       inactiveSessionTtlDays = u['inactive_session_ttl_days'] ?? 365;
@@ -1273,6 +1307,95 @@ class TelegramService extends ChangeNotifier {
     _send({'@type': 'getAllSavedAnimations'});
   }
 
+  // ===== Сохранить в Избранное (Saved Messages) =====
+  void saveToSavedMessages(int fromChatId, int messageId) {
+    final int meId = (currentUser?['id'] ?? 0) as int;
+    if (selfChatId != null && selfChatId! > 0) {
+      forwardMessages(selfChatId!, fromChatId, [messageId]);
+      return;
+    }
+    if (meId > 0) {
+      _pendingSaved = {'from': fromChatId, 'mid': messageId};
+      _send({'@type': 'createPrivateChat', 'user_id': meId, 'force': true, '@extra': 'selfchat'});
+      return;
+    }
+    _send({'@type': 'getMe'});
+  }
+
+  // ===== Серверный поиск по всему чату =====
+  void searchChatMessages(int chatId, String query) {
+    if (query.trim().isEmpty) return;
+    _send({'@type': 'searchChatMessages', 'chat_id': chatId, 'query': query, 'limit': 40, '@extra': 'srch'});
+  }
+
+  void clearSearchResults() {
+    if (searchResults.isEmpty) return;
+    searchResults = [];
+    notifyListeners();
+  }
+
+  // ===== Чаты: закрепление, звук, архив =====
+  void toggleChatPinned(int chatId, bool pinned) {
+    if (pinned) {
+      pinnedChatIds.add(chatId);
+    } else {
+      pinnedChatIds.remove(chatId);
+    }
+    _send({'@type': 'toggleChatIsPinned', 'chat_id': chatId, 'is_pinned': pinned, 'chat_list': {'@type': 'chatListMain'}});
+    notifyListeners();
+  }
+
+  void setChatMuted(int chatId, bool muted) => _send({
+        '@type': 'setChatNotificationSettings',
+        'chat_id': chatId,
+        'notification_settings': {
+          '@type': 'chatNotificationSettings',
+          'use_default_mute_for': false,
+          'mute_for': muted ? -1 : 0,
+          'use_default_sound': true,
+          'use_default_show_preview': true,
+          'use_default_disable_pinned_message_notifications': true,
+          'use_default_disable_mention_notifications': true,
+        },
+      });
+
+  void setChatArchived(int chatId, bool archived) {
+    if (archived) {
+      archivedChatIds.add(chatId);
+    } else {
+      archivedChatIds.remove(chatId);
+    }
+    _send(archived
+        ? {'@type': 'addChatToList', 'chat_id': chatId, 'chat_list': {'@type': 'chatListArchive'}}
+        : {'@type': 'removeChatFromList', 'chat_id': chatId, 'chat_list': {'@type': 'chatListArchive'}});
+    notifyListeners();
+  }
+
+  // ===== Создание групп и каналов =====
+  void createNewGroup(List<int> userIds, String title) =>
+      _send({'@type': 'createNewBasicGroup', 'user_ids': userIds, 'title': title});
+
+  void createNewChannel(String title, {bool isChannel = true}) =>
+      _send({'@type': 'createNewSupergroup', 'title': title, 'is_channel': isChannel, 'is_megagroup': !isChannel, 'for_import': false});
+
+  // ===== Редактирование подписи фото =====
+  void editMessageCaption(int chatId, int msgId, String caption) => _send({
+        '@type': 'editMessageCaption',
+        'chat_id': chatId,
+        'message_id': msgId,
+        'caption': {'@type': 'formattedText', 'text': caption},
+      });
+
+  // ===== Докачка истории при скролле =====
+  void loadOlderMessages() {
+    final chatId = activeChatId;
+    if (chatId == null || activeChatMessages.isEmpty) return;
+    final int oldestId = activeChatMessages.last['id'] as int;
+    if (oldestId <= 0 || oldestId == _lastRequestedOldestMsgId) return;
+    _lastRequestedOldestMsgId = oldestId;
+    _send({'@type': 'getChatHistory', 'chat_id': chatId, 'from_message_id': oldestId, 'offset': 0, 'limit': 50, 'only_local': false});
+  }
+
   void sendStickerMessage(int chatId, String remoteId) => _send({
         '@type': 'sendMessage',
         'chat_id': chatId,
@@ -1293,9 +1416,10 @@ class TelegramService extends ChangeNotifier {
         },
       });
 
-  void sendVoiceMessage(int chatId, String path, int dur) => _send({
+  void sendVoiceMessage(int chatId, String path, int dur, {int? replyToId}) => _send({
         '@type': 'sendMessage',
         'chat_id': chatId,
+        if (replyToId != null) 'reply_to': {'@type': 'inputMessageReplyToMessage', 'message_id': replyToId},
         'input_message_content': {
           '@type': 'inputMessageVoiceNote',
           'voice_note': {'@type': 'inputFileLocal', 'path': path},
@@ -1303,9 +1427,10 @@ class TelegramService extends ChangeNotifier {
         },
       });
 
-  void sendVideoNoteMessage(int chatId, String path, int dur) => _send({
+  void sendVideoNoteMessage(int chatId, String path, int dur, {int? replyToId}) => _send({
         '@type': 'sendMessage',
         'chat_id': chatId,
+        if (replyToId != null) 'reply_to': {'@type': 'inputMessageReplyToMessage', 'message_id': replyToId},
         'input_message_content': {
           '@type': 'inputMessageVideo',
           'video': {'@type': 'inputFileLocal', 'path': path},
