@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 import 'dart:io' as io;
 import 'package:flutter/foundation.dart';
 import 'package:handy_tdlib_next/handy_tdlib_next.dart';
@@ -52,6 +53,40 @@ class TelegramService extends ChangeNotifier {
 
   final Map<int, int> lastReadOutboxIds = {};
   final Map<int, String> downloadedFiles = {};
+  // Кэш акцентных цветов чатов (извлекается из аватарки)
+  final Map<int, Color> _accentCache = {};
+
+  /// Акцентный цвет чата: средний цвет аватарки, доведённый до сочного оттенка.
+  Future<Color> chatAccentColor(int chatId, String? avatarPath, {Color fallback = const Color(0xFF00F5D4)}) async {
+    final cached = _accentCache[chatId];
+    if (cached != null) return cached;
+    Color result = fallback;
+    try {
+      if (avatarPath != null && avatarPath.isNotEmpty && File(avatarPath).existsSync()) {
+        final bytes = await File(avatarPath).readAsBytes();
+        final codec = await ui.instantiateImageCodec(bytes, targetWidth: 24, targetHeight: 24);
+        final frame = await codec.getNextFrame();
+        final data = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        if (data != null && data.lengthInBytes >= 4) {
+          int r = 0, g = 0, b = 0;
+          final int n = data.lengthInBytes ~/ 4;
+          for (int i = 0; i < data.lengthInBytes; i += 4) {
+            r += data.getUint8(i);
+            g += data.getUint8(i + 1);
+            b += data.getUint8(i + 2);
+          }
+          final c = Color.fromARGB(255, r ~/ n, g ~/ n, b ~/ n);
+          final hsl = HSLColor.fromColor(c);
+          if (hsl.saturation >= 0.12) {
+            result = hsl.withSaturation(0.65).withLightness(0.58).toColor();
+          }
+        }
+      }
+    } catch (_) {}
+    _accentCache[chatId] = result;
+    return result;
+  }
+
   final Set<int> _downloadingIds = {};
   final Map<String, List<Map<String, dynamic>>> persistentReactions = {};
   final List<Map<String, dynamic>> _offlineQueue = [];
@@ -311,7 +346,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.123.0',
+          'application_version': '3.117.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
