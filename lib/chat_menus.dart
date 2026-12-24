@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'telegram_service.dart';
 import 'postcard_generator.dart';
 import 'theme_manager.dart';
+import 'call_screen.dart';
 
 class ChatFloatingMenus {
   // ПАРЯЩЕЕ МЕНЮ ПО НАЖАТИЮ НА ТРИ ТОЧКИ (⋮) В ЧАТЕ
@@ -271,11 +272,13 @@ ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Зву�
 }),
 const SizedBox(width: 8),
 _profileActionBtn(Icons.call_outlined, 'Звонок', () {
-ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Звонки Volna скоро появятся')));
+Navigator.pop(context);
+Navigator.push(context, MaterialPageRoute(builder: (_) => CallScreen(chatId: chatId, title: chatTitle)));
 }),
 const SizedBox(width: 8),
 _profileActionBtn(Icons.videocam_outlined, 'Видео', () {
-ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Видеозвонки Volna скоро появятся')));
+Navigator.pop(context);
+Navigator.push(context, MaterialPageRoute(builder: (_) => CallScreen(chatId: chatId, title: chatTitle, isVideo: true)));
 }),
 ],
 ),
