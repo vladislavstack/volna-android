@@ -151,17 +151,52 @@ class VolnaThemeManager extends ChangeNotifier {
   ThemeData buildThemeData() {
     final base = current.isDark ? ThemeData.dark() : ThemeData.light();
     return base.copyWith(
+      useMaterial3: true,
+      splashFactory: InkRipple.splashFactory,
       scaffoldBackgroundColor: current.scaffoldBg,
       cardColor: current.surfaceBg,
       appBarTheme: AppBarTheme(
         backgroundColor: current.scaffoldBg,
         foregroundColor: current.isDark ? Colors.white : Colors.black87,
         elevation: 0,
+        centerTitle: false,
       ),
       colorScheme: (current.isDark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
         primary: current.primary,
         secondary: current.secondary,
         surface: current.surfaceBg,
+        surfaceTint: Colors.transparent,
+      ),
+      // Современные плавные переходы: исчезновение + лёгкий сдвиг
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: _FadeSlidePageTransitionsBuilder(),
+          TargetPlatform.iOS: _FadeSlidePageTransitionsBuilder(),
+        },
+      ),
+    );
+  }
+}
+
+
+// Кастомный переход между экранами: плавное появление с лёгким сдвигом вверх
+class _FadeSlidePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _FadeSlidePageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final anim = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+    return FadeTransition(
+      opacity: anim,
+      child: SlideTransition(
+        position: Tween<Offset>(begin: const Offset(0, 0.035), end: Offset.zero).animate(anim),
+        child: child,
       ),
     );
   }
