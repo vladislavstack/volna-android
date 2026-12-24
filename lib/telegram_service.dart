@@ -182,6 +182,9 @@ class TelegramService extends ChangeNotifier {
         }
         return 'обновление...';
       }
+      // Боты всегда показываются как «бот», а не как «в сети»
+      final userType = user['type'] as Map<String, dynamic>?;
+      if (userType?['@type'] == 'userTypeBot') return 'бот';
       final status = user['status'] as Map<String, dynamic>?;
       final stType = status?['@type']?.toString() ?? '';
       if (stType == 'userStatusOnline') return 'в сети';
@@ -295,7 +298,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.111.0',
+          'application_version': '3.101.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
