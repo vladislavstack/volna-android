@@ -98,7 +98,8 @@ class VolnaThemeManager extends ChangeNotifier {
       final dir = await getApplicationDocumentsDirectory();
       final file = File('${dir.path}/volna_theme.json');
       if (await file.exists()) {
-        final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+        final data =
+            jsonDecode(await file.readAsString()) as Map<String, dynamic>;
         autoDark = data['auto_dark'] == true;
         useDynamic = data['use_dynamic'] == true;
         final savedId = data['theme_id']?.toString();
@@ -123,7 +124,9 @@ class VolnaThemeManager extends ChangeNotifier {
     if (!autoDark) return;
     final bool wantDark = DateTime.now().hour >= 19 || DateTime.now().hour < 8;
     if (wantDark != current.isDark) {
-      current = wantDark ? presets.where((p) => p.isDark).first : presets.where((p) => !p.isDark).first;
+      current = wantDark
+          ? presets.where((p) => p.isDark).first
+          : presets.where((p) => !p.isDark).first;
       notifyListeners();
     }
   }
@@ -131,14 +134,20 @@ class VolnaThemeManager extends ChangeNotifier {
   void _applyAutoDark() {
     if (!autoDark) return;
     final bool wantDark = DateTime.now().hour >= 19 || DateTime.now().hour < 8;
-    current = wantDark ? presets.where((p) => p.isDark).first : presets.where((p) => !p.isDark).first;
+    current = wantDark
+        ? presets.where((p) => p.isDark).first
+        : presets.where((p) => !p.isDark).first;
   }
 
   Future<void> _persist() async {
     try {
       final dir = await getApplicationDocumentsDirectory();
       final file = File('${dir.path}/volna_theme.json');
-      await file.writeAsString(jsonEncode({'theme_id': current.id, 'auto_dark': autoDark, 'use_dynamic': useDynamic}));
+      await file.writeAsString(jsonEncode({
+        'theme_id': current.id,
+        'auto_dark': autoDark,
+        'use_dynamic': useDynamic
+      }));
     } catch (_) {}
   }
 
@@ -157,8 +166,10 @@ class VolnaThemeManager extends ChangeNotifier {
     _persist();
   }
 
-  ThemeData buildThemeData({ColorScheme? lightDynamic, ColorScheme? darkDynamic}) {
-    final dyn = useDynamic ? (current.isDark ? darkDynamic : lightDynamic) : null;
+  ThemeData buildThemeData(
+      {ColorScheme? lightDynamic, ColorScheme? darkDynamic}) {
+    final dyn =
+        useDynamic ? (current.isDark ? darkDynamic : lightDynamic) : null;
     if (dyn != null) {
       return ThemeData.from(colorScheme: dyn, useMaterial3: true).copyWith(
         splashFactory: InkRipple.splashFactory,
@@ -179,7 +190,6 @@ class VolnaThemeManager extends ChangeNotifier {
       );
     }
     final base = current.isDark ? ThemeData.dark() : ThemeData.light();
-    final base = current.isDark ? ThemeData.dark() : ThemeData.light();
     return base.copyWith(
       useMaterial3: true,
       splashFactory: InkRipple.splashFactory,
@@ -191,7 +201,10 @@ class VolnaThemeManager extends ChangeNotifier {
         elevation: 0,
         centerTitle: false,
       ),
-      colorScheme: (current.isDark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
+      colorScheme: (current.isDark
+              ? const ColorScheme.dark()
+              : const ColorScheme.light())
+          .copyWith(
         primary: current.primary,
         secondary: current.secondary,
         surface: current.surfaceBg,
@@ -207,7 +220,6 @@ class VolnaThemeManager extends ChangeNotifier {
     );
   }
 }
-
 
 // Кастомный переход между экранами: плавное появление с лёгким сдвигом вверх
 class _FadeSlidePageTransitionsBuilder extends PageTransitionsBuilder {
@@ -225,7 +237,8 @@ class _FadeSlidePageTransitionsBuilder extends PageTransitionsBuilder {
     return FadeTransition(
       opacity: anim,
       child: SlideTransition(
-        position: Tween<Offset>(begin: const Offset(0, 0.035), end: Offset.zero).animate(anim),
+        position: Tween<Offset>(begin: const Offset(0, 0.035), end: Offset.zero)
+            .animate(anim),
         child: child,
       ),
     );
