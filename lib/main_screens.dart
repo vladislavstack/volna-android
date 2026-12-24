@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -109,12 +110,12 @@ SafeArea(
     children: [
       IconButton(
         icon: Icon(Icons.qr_code, color: theme.primary),
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const QrProfileScreen())),
+        onPressed: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const QrProfileScreen())),
       ),
       const Spacer(),
       IconButton(
         icon: const Icon(Icons.search),
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsSearchScreen())),
+        onPressed: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const SettingsSearchScreen())),
       ),
       IconButton(
         icon: const Icon(Icons.logout, color: Colors.redAccent),
@@ -170,28 +171,28 @@ SafeArea(
                     title: const Text('Аккаунт', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Номер, имя пользователя, «О себе»', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen())),
+                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const AccountScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.chat_bubble_outline, const Color(0xFF38BDF8)),
                     title: const Text('Настройки чатов', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Обои, размер текста, тема: ${theme.name}', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatSettingsScreen())),
+                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const ChatSettingsScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.lock_outline, const Color(0xFF34D399)),
                     title: const Text('Конфиденциальность', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Время захода, устройства, ключи доступа', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacySettingsScreen())),
+                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const PrivacySettingsScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.notifications_none, const Color(0xFFFB7185)),
                     title: const Text('Уведомления', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Звуки, звонки, счётчик сообщений', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsSettingsScreen())),
+                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const NotificationsSettingsScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.pie_chart_outline, const Color(0xFF2DD4BF)),
@@ -199,7 +200,7 @@ SafeArea(
                     subtitle: Text('Настройки загрузки медиафайлов ($_cacheSizeText)', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
                     onTap: () async {
-                      await Navigator.push(context, MaterialPageRoute(builder: (_) => const DataAndStorageScreen()));
+                      await Navigator.push(context, CupertinoPageRoute(builder: (_) => const DataAndStorageScreen()));
                       _calcCacheSize();
                     },
                   ),
@@ -208,14 +209,14 @@ SafeArea(
                     title: const Text('Папки с чатами', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Сортировка чатов по папкам', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatFoldersScreen())),
+                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const ChatFoldersScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.devices_outlined, const Color(0xFFFB923C)),
                     title: const Text('Устройства', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
                     subtitle: Text('Управление активными сеансами', style: TextStyle(color: subColor, fontSize: 12.5)),
                     trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DevicesScreen())),
+                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const DevicesScreen())),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.language, const Color(0xFFC084FC)),
@@ -461,7 +462,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
             title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
             onTap: () => Navigator.pushReplacement(
               context,
-              MaterialPageRoute(builder: (_) => ChatScreen(chatId: chatId, chatTitle: title, avatarPath: avatar)),
+              CupertinoPageRoute(builder: (_) => ChatScreen(chatId: chatId, chatTitle: title, avatarPath: avatar)),
             ),
           );
         },
