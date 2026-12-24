@@ -1044,95 +1044,93 @@ class ChatsTab extends StatelessWidget {
   }
 }
 
-class ContactsTab extends StatelessWidget {
-  const ContactsTab({super.key});
-
 // Диалог создания группы/канала (используется из вкладки «Контакты» и из FAB)
-  Future<void> showCreateGroupDialog(BuildContext context,
-      {required bool isChannel}) async {
-    final theme = VolnaThemeManager.instance.current;
-    final titleCtrl = TextEditingController();
-    final selected = <int>{};
-    final bool? created = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          backgroundColor:
-              theme.isDark ? const Color(0xFF131622) : Colors.white,
-          title: Text(isChannel ? 'Новый канал' : 'Новая группа',
-              style: TextStyle(
-                  color: theme.isDark ? Colors.white : Colors.black87)),
-          content: SizedBox(
-            width: 320,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(labelText: 'Название'),
-                ),
-                const SizedBox(height: 8),
-                if (!isChannel) ...[
-                  const Align(
-                      alignment: Alignment.centerLeft,
-                      child:
-                          Text('Участники:', style: TextStyle(fontSize: 13))),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 220),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: tgService.contactUserIds.length,
-                      itemBuilder: (_, i) {
-                        final uid = tgService.contactUserIds[i];
-                        final u = tgService.usersCache[uid];
-                        final name =
-                            '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'
-                                .trim();
-                        return CheckboxListTile(
-                          dense: true,
-                          value: selected.contains(uid),
-                          onChanged: (v) => setState(() => v == true
-                              ? selected.add(uid)
-                              : selected.remove(uid)),
-                          title: Text(name,
-                              style: const TextStyle(fontSize: 13.5)),
-                        );
-                      },
-                    ),
+Future<void> showCreateGroupDialog(BuildContext context,
+    {required bool isChannel}) async {
+  final theme = VolnaThemeManager.instance.current;
+  final titleCtrl = TextEditingController();
+  final selected = <int>{};
+  final bool? created = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => AlertDialog(
+        backgroundColor: theme.isDark ? const Color(0xFF131622) : Colors.white,
+        title: Text(isChannel ? 'Новый канал' : 'Новая группа',
+            style:
+                TextStyle(color: theme.isDark ? Colors.white : Colors.black87)),
+        content: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(labelText: 'Название'),
+              ),
+              const SizedBox(height: 8),
+              if (!isChannel) ...[
+                const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Участники:', style: TextStyle(fontSize: 13))),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 220),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: tgService.contactUserIds.length,
+                    itemBuilder: (_, i) {
+                      final uid = tgService.contactUserIds[i];
+                      final u = tgService.usersCache[uid];
+                      final name =
+                          '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'
+                              .trim();
+                      return CheckboxListTile(
+                        dense: true,
+                        value: selected.contains(uid),
+                        onChanged: (v) => setState(() => v == true
+                            ? selected.add(uid)
+                            : selected.remove(uid)),
+                        title:
+                            Text(name, style: const TextStyle(fontSize: 13.5)),
+                      );
+                    },
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Отмена')),
-            TextButton(
-              onPressed: () {
-                if (titleCtrl.text.trim().isEmpty) return;
-                if (!isChannel && selected.isEmpty) return;
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Создать'),
-            ),
-          ],
         ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Отмена')),
+          TextButton(
+            onPressed: () {
+              if (titleCtrl.text.trim().isEmpty) return;
+              if (!isChannel && selected.isEmpty) return;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Создать'),
+          ),
+        ],
       ),
-    );
-    if (created == true) {
-      if (isChannel) {
-        tgService.createNewChannel(titleCtrl.text.trim());
-      } else {
-        tgService.createNewGroup(selected.toList(), titleCtrl.text.trim());
-      }
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
-                isChannel ? 'Канал создаётся...' : 'Группа создаётся...')));
-      }
+    ),
+  );
+  if (created == true) {
+    if (isChannel) {
+      tgService.createNewChannel(titleCtrl.text.trim());
+    } else {
+      tgService.createNewGroup(selected.toList(), titleCtrl.text.trim());
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content:
+              Text(isChannel ? 'Канал создаётся...' : 'Группа создаётся...')));
     }
   }
+}
+
+class ContactsTab extends StatelessWidget {
+  const ContactsTab({super.key});
 
   @override
   Widget build(BuildContext context) {
