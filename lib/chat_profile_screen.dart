@@ -228,7 +228,9 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
 
   Widget _buildAvatar(VolnaThemePreset theme) {
     final path = widget.avatarPath ?? tgService.getFilePath(_chat?['photo']?['small'] as Map<String, dynamic>?);
-    return Container(
+    return Hero(
+      tag: 'avatar_${widget.chatId}',
+      child: Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.9), shape: BoxShape.circle),
       child: path != null
@@ -256,6 +258,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                 style: const TextStyle(fontSize: 40, color: Colors.white),
               ),
             ),
+      ),
     );
   }
 
