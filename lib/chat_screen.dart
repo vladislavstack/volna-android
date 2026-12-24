@@ -12,6 +12,7 @@ import 'message_actions_overlay.dart';
 import 'chat_menus.dart';
 import 'media_panels.dart';
 import 'update_and_video.dart';
+import 'photo_editor.dart';
 import 'theme_manager.dart';
 import 'chat_settings_screen.dart';
 import 'chat_profile_screen.dart';
@@ -131,12 +132,18 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _sendFromGallery() async {
-    final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (picked != null) {
-      setState(() => _sendingMedia = true);
-      tgService.sendPhotoMessage(widget.chatId, picked.path, '');
-      if (mounted) setState(() => _sendingMedia = false);
-    }
+    final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 90);
+    if (picked == null) return;
+    // Открываем редактор фото: поворот, зеркало, яркость/контраст/насыщенность, рисование, текст, эмодзи
+    final edited = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => PhotoEditorScreen(imagePath: picked.path)),
+    );
+    final path = edited ?? picked.path;
+    if (!mounted) return;
+    setState(() => _sendingMedia = true);
+    tgService.sendPhotoMessage(widget.chatId, path, '');
+    if (mounted) setState(() => _sendingMedia = false);
   }
 
   String _fmtRecordTime() {
@@ -151,9 +158,13 @@ class _ChatScreenState extends State<ChatScreen> {
       useSafeArea: false,
       builder: (ctx) => Dialog.fullscreen(
         backgroundColor: Colors.black,
-        child: LiveVideoCircleRecorder(
-          onFinished: (p, d) => Navigator.of(ctx).pop({'path': p, 'dur': d}),
-          onCancel: () => Navigator.of(ctx).pop(null),
+        child: Stack(
+          children: [
+            LiveVideoCircleRecorder(
+              onFinished: (p, d) => Navigator.of(ctx).pop({'path': p, 'dur': d}),
+              onCancel: () => Navigator.of(ctx).pop(null),
+            ),
+          ],
         ),
       ),
     );
@@ -220,8 +231,20 @@ class _ChatScreenState extends State<ChatScreen> {
       ]);
     }
     if (kind == 'messageSticker') {
-      final localPath = tgService.getFilePath(c?['sticker']?['sticker'] as Map<String, dynamic>?);
-      return localPath != null ? Image.file(File(localPath), width: 135, height: 135) : Text(c?['sticker']?['emoji'] ?? '😊', style: const TextStyle(fontSize: 52));
+      final st = c?['sticker'] as Map<String, dynamic>?;
+      final emojiFallback = Text(st?['emoji']?.toString() ?? '😊', style: const TextStyle(fontSize: 52));
+      final bool animated = st?['is_animated'] == true || st?['is_video'] == true;
+      if (animated) {
+        // Анимированные (.tgs/.webm) показываем статичной миниатюрой — нужен Lottie-модуль для полной анимации
+        final thumbPath = tgService.getFilePath(st?['thumbnail']?['file'] as Map<String, dynamic>?);
+        return thumbPath != null
+            ? Image.file(File(thumbPath), width: 135, height: 135, errorBuilder: (_, __, ___) => emojiFallback)
+            : emojiFallback;
+      }
+      final localPath = tgService.getFilePath(st?['sticker'] as Map<String, dynamic>?);
+      return localPath != null
+          ? Image.file(File(localPath), width: 135, height: 135, errorBuilder: (_, __, ___) => emojiFallback)
+          : emojiFallback;
     }
     if (kind == 'messageAnimation') {
       final localPath = tgService.getFilePath(c?['animation']?['animation'] as Map<String, dynamic>?);
