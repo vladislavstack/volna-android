@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'theme_manager.dart';
-import 'app_lock.dart';
+import 'main.dart';
 
 class ChatAppearanceManager extends ChangeNotifier {
   ChatAppearanceManager._();
