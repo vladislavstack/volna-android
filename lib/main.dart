@@ -321,6 +321,8 @@ class ChatsTab extends StatelessWidget {
     if (type?['@type'] != 'chatTypePrivate') return false;
     final int uId = type?['user_id'] ?? 0;
     if (uId == (tgService.currentUser?['id'] ?? 0)) return false;
+    // Боты не считаются «в сети»
+    if (tgService.usersCache[uId]?['type']?['@type'] == 'userTypeBot') return false;
     return tgService.usersCache[uId]?['status']?['@type'] == 'userStatusOnline';
   }
 
