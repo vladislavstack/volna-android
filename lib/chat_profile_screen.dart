@@ -9,6 +9,12 @@ import 'chat_settings_screen.dart';
 /// Профиль чата, канала или группы в стиле Telegram:
 /// шапка с действиями, карточка с подписчиками/администраторами,
 /// вкладки «Файлы» и «Медиа».
+// TDLib возвращает bio/описание объектом formattedText — вытаскиваем чистый текст.
+String tdPlainText(dynamic v) {
+  if (v is Map<String, dynamic>) return (v['text'] ?? '').toString();
+  return (v ?? '').toString();
+}
+
 class ChatProfileScreen extends StatefulWidget {
   final int chatId;
   final String chatTitle;
@@ -312,7 +318,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       final user = tgService.usersCache[uid];
       final full = tgService.userFullCache[uid];
       final String phone = (user?['phone_number']?.toString() ?? '');
-      final String bio = (full?['bio']?.toString() ?? '');
+      final String bio = tdPlainText(full?['bio']);
       final dynamic bd = full?['birthdate'];
       String? bdText;
       if (bd is Map<String, dynamic>) {
@@ -782,14 +788,14 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
                     ListTile(
                       title: Text('Описание', style: TextStyle(color: textColor)),
                       subtitle: Text(
-                        (_chat?['description']?.toString() ?? '').isEmpty
+                        (tdPlainText(_chat?['description'])).isEmpty
                             ? 'Добавить описание'
-                            : (_chat?['description']?.toString() ?? ''),
+                            : (tdPlainText(_chat?['description'])),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: theme.primary, fontSize: 12.5),
                       ),
-                      onTap: () => _editField('Описание', _chat?['description']?.toString() ?? '',
+                      onTap: () => _editField('Описание', tdPlainText(_chat?['description']),
                           (v) => tgService.setChatDescription(widget.chatId, v)),
                     ),
                     Divider(height: 1, color: theme.isDark ? Colors.white12 : Colors.black12, indent: 60),
