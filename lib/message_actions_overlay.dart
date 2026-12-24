@@ -100,6 +100,15 @@ class MessageActionsOverlay {
                             );
                           },
                         ),
+                      if (msgId > 0)
+                        ListTile(
+                          leading: const Icon(Icons.bookmark_add_outlined, color: Color(0xFF00F5D4)),
+                          title: const Text('小芯褏褉邪薪懈褌褜 胁 袠蟹斜褉邪薪薪芯械'),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            tgService.saveToSavedMessages(chatId, msgId);
+                          },
+                        ),
                       ListTile(
                         leading: const Icon(Icons.forward, color: Color(0xFF00F5D4)),
                         title: const Text('袩械褉械褋谢邪褌褜'),
@@ -138,7 +147,7 @@ class MessageActionsOverlay {
                             }
                           },
                         ),
-                      if (isMe && isText && msgId > 0)
+                      if (isMe && msgId > 0 && (isText || content?['@type'] == 'messagePhoto'))
                         ListTile(
                           leading: const Icon(Icons.edit, color: Colors.white70),
                           title: const Text('袠蟹屑械薪懈褌褜'),
