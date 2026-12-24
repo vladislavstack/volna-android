@@ -100,6 +100,7 @@ class VolnaThemeManager extends ChangeNotifier {
       if (await file.exists()) {
         final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
         autoDark = data['auto_dark'] == true;
+        useDynamic = data['use_dynamic'] == true;
         final savedId = data['theme_id']?.toString();
         final found = presets.where((p) => p.id == savedId);
         if (found.isNotEmpty) {
@@ -137,7 +138,7 @@ class VolnaThemeManager extends ChangeNotifier {
     try {
       final dir = await getApplicationDocumentsDirectory();
       final file = File('${dir.path}/volna_theme.json');
-      await file.writeAsString(jsonEncode({'theme_id': current.id, 'auto_dark': autoDark}));
+      await file.writeAsString(jsonEncode({'theme_id': current.id, 'auto_dark': autoDark, 'use_dynamic': useDynamic}));
     } catch (_) {}
   }
 
@@ -148,7 +149,36 @@ class VolnaThemeManager extends ChangeNotifier {
     await _persist();
   }
 
-  ThemeData buildThemeData() {
+  bool useDynamic = false;
+
+  void setUseDynamic(bool v) {
+    useDynamic = v;
+    notifyListeners();
+    _persist();
+  }
+
+  ThemeData buildThemeData({ColorScheme? lightDynamic, ColorScheme? darkDynamic}) {
+    final dyn = useDynamic ? (current.isDark ? darkDynamic : lightDynamic) : null;
+    if (dyn != null) {
+      return ThemeData.from(colorScheme: dyn, useMaterial3: true).copyWith(
+        splashFactory: InkRipple.splashFactory,
+        scaffoldBackgroundColor: dyn.surface,
+        cardColor: dyn.surfaceContainerHighest,
+        appBarTheme: AppBarTheme(
+          backgroundColor: dyn.surface,
+          foregroundColor: dyn.onSurface,
+          elevation: 0,
+          centerTitle: false,
+        ),
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: _FadeSlidePageTransitionsBuilder(),
+            TargetPlatform.iOS: _FadeSlidePageTransitionsBuilder(),
+          },
+        ),
+      );
+    }
+    final base = current.isDark ? ThemeData.dark() : ThemeData.light();
     final base = current.isDark ? ThemeData.dark() : ThemeData.light();
     return base.copyWith(
       useMaterial3: true,
