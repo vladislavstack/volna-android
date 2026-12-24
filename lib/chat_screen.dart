@@ -813,7 +813,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           final String when =
                               '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
                           return ListTile(
-                            leading: Icon(isOut ? Icons.arrow_outward : Icons.arrow_inbound, color: theme.primary, size: 18),
+                            leading: Icon(isOut ? Icons.arrow_outward : Icons.call_received_outlined, color: theme.primary, size: 18),
                             title: Text(_extractCaptionOrText(msg), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
                             subtitle: Text(when, style: const TextStyle(fontSize: 11)),
                             onTap: () {
