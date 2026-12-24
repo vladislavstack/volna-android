@@ -318,11 +318,11 @@ class ChatsTab extends StatelessWidget {
 
   // Предварительный просмотр чата по долгому нажатию на аватар.
   // История подтягивается через getChatHistory — сообщения НЕ отмечаются прочитанными.
-  Future<void> _showChatPreview(int chatId, String title, String? avatar) async {
+  Future<void> _showChatPreview(BuildContext context, int chatId, String title, String? avatar) async {
     final List<Map<String, dynamic>> msgs = await tgService
         .fetchHistoryPreview(chatId, 14)
         .timeout(const Duration(seconds: 6), onTimeout: () => <Map<String, dynamic>>[]);
-    if (!mounted) return;
+    if (!context.mounted) return;
     final theme = VolnaThemeManager.instance.current;
     final bool isDark = theme.isDark;
     showModalBottomSheet(
@@ -331,7 +331,7 @@ class ChatsTab extends StatelessWidget {
       isScrollControlled: true,
       builder: (_) {
         return Container(
-          height: MediaQuery.of(context).height * 0.8,
+          height: MediaQuery.of(context).size.height * 0.8,
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF0F1520) : Colors.white,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -541,7 +541,7 @@ class ChatsTab extends StatelessWidget {
                             alignment: Alignment.bottomRight,
                             children: [
                               GestureDetector(
-                                onLongPress: () => _showChatPreview(chatId, title, avatar),
+                                onLongPress: () => _showChatPreview(context, chatId, title, avatar),
                                 child: CircleAvatar(
                                 radius: 26,
                                 backgroundColor: theme.secondary.withValues(alpha: 0.25),
