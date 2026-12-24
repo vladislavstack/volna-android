@@ -81,6 +81,15 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted && _highlightedMsgId == targetId) setState(() => _highlightedMsgId = null);
     });
   }
+
+  int _searchIdx = 0;
+
+  void _searchJump(int dir, List<Map<String, dynamic>> visible) {
+    if (visible.isEmpty || !_scrollCtrl.hasClients) return;
+    _searchIdx = ((_searchIdx + dir) % visible.length + visible.length) % visible.length;
+    _jumpToReply(visible[_searchIdx]['id'] as int, visible);
+  }
+
   String _fmtClock(int? epochSec) {
     if (epochSec == null) return '';
     final d = DateTime.fromMillisecondsSinceEpoch(epochSec * 1000);
@@ -127,6 +136,29 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() => _sendingMedia = true);
       tgService.sendPhotoMessage(widget.chatId, picked.path, '');
       if (mounted) setState(() => _sendingMedia = false);
+    }
+  }
+
+  String _fmtRecordTime() {
+    final secs = _recordTenths ~/ 10;
+    return '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _recordVideoCircle() async {
+    final res = await showDialog<Map<String, dynamic>>(
+      context: context,
+      barrierDismissible: false,
+      useSafeArea: false,
+      builder: (ctx) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: LiveVideoCircleRecorder(
+          onFinished: (p, d) => Navigator.of(ctx).pop({'path': p, 'dur': d}),
+          onCancel: () => Navigator.of(ctx).pop(null),
+        ),
+      ),
+    );
+    if (res != null && res['path'] != null) {
+      tgService.sendVideoNoteMessage(widget.chatId, res['path'] as String, (res['dur'] as int?) ?? 0);
     }
   }
 
@@ -654,6 +686,7 @@ class _ChatScreenState extends State<ChatScreen> {
             visible = msgs.where((m) => _extractCaptionOrText(m).toLowerCase().contains(q)).toList();
           }
         }
+        final Map<String, dynamic>? pin = tgService.pinnedMessages[widget.chatId];
         return Scaffold(
           appBar: _buildTopBar(theme, tgService.getChatSubtitle(chat)),
           body: Column(
@@ -663,9 +696,61 @@ class _ChatScreenState extends State<ChatScreen> {
                   width: double.infinity,
                   color: theme.primary.withValues(alpha: 0.12),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Text(
-                    visible.isEmpty ? 'Ничего не найдено' : 'Найдено сообщений: ${visible.length}',
-                    style: TextStyle(color: theme.primary, fontSize: 13, fontWeight: FontWeight.w600),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          visible.isEmpty ? 'Ничего не найдено' : 'Найдено сообщений: ${visible.length}',
+                          style: TextStyle(color: theme.primary, fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      if (visible.isNotEmpty) ...[
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.keyboard_arrow_up, size: 20),
+                          color: theme.primary,
+                          onPressed: () => _searchJump(-1, visible),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.keyboard_arrow_down, size: 20),
+                          color: theme.primary,
+                          onPressed: () => _searchJump(1, visible),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              if (pin != null)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                  padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                  decoration: BoxDecoration(
+                    color: theme.isDark ? theme.surfaceBg : Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: theme.primary.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.push_pin, size: 16, color: theme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => _jumpToReply((pin['id'] ?? 0) as int, msgs),
+                          child: Text(
+                            _extractCaptionOrText(pin),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: theme.isDark ? Colors.white70 : Colors.black87),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close, size: 16),
+                        onPressed: () => tgService.unpinMessage(widget.chatId, (pin['id'] ?? 0) as int),
+                      ),
+                    ],
                   ),
                 ),
               Expanded(
@@ -707,21 +792,47 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                   ),
                   Expanded(child: TextField(controller: _msgCtrl, decoration: const InputDecoration(hintText: 'Сообщение'))),
-                  IconButton(
-                    icon: const Icon(Icons.send),
-                    onPressed: () {
-                      if (_editingMessage != null) {
-                        tgService.editTextMessage(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
-                        setState(() => _editingMessage = null);
-                      } else if (_replyingMessage != null) {
-                        tgService.sendReplyMessage(widget.chatId, _msgCtrl.text, _replyingMessage!['id'] as int);
-                        setState(() => _replyingMessage = null);
-                      } else {
-                        tgService.sendTextMessage(widget.chatId, _msgCtrl.text);
-                      }
-                      _msgCtrl.clear();
-                    },
-                  ),
+                  if (_isRecordingVoice) ...[
+                    Text(_fmtRecordTime(), style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 12)),
+                    IconButton(
+                      tooltip: 'Отменить запись',
+                      icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                      onPressed: () => _finishVoiceCapture(discard: true),
+                    ),
+                    IconButton(
+                      tooltip: 'Отправить голосовое',
+                      icon: const Icon(Icons.send, color: Color(0xFF00F5D4)),
+                      onPressed: () => _finishVoiceCapture(),
+                    ),
+                  ] else ...[
+                    if (_msgCtrl.text.trim().isEmpty)
+                      IconButton(
+                        tooltip: 'Голосовое сообщение',
+                        icon: const Icon(Icons.mic_none_rounded),
+                        onPressed: _beginVoiceCapture,
+                      )
+                    else
+                      IconButton(
+                        icon: const Icon(Icons.send),
+                        onPressed: () {
+                          if (_editingMessage != null) {
+                            tgService.editTextMessage(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
+                            setState(() => _editingMessage = null);
+                          } else if (_replyingMessage != null) {
+                            tgService.sendReplyMessage(widget.chatId, _msgCtrl.text, _replyingMessage!['id'] as int);
+                            setState(() => _replyingMessage = null);
+                          } else {
+                            tgService.sendTextMessage(widget.chatId, _msgCtrl.text);
+                          }
+                          _msgCtrl.clear();
+                        },
+                      ),
+                    IconButton(
+                      tooltip: 'Видеосообщение (кружок)',
+                      icon: const Icon(Icons.video_camera_back_outlined),
+                      onPressed: _recordVideoCircle,
+                    ),
+                  ],
                 ],
                 ),
               ),
