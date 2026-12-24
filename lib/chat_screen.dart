@@ -647,16 +647,33 @@ class _ChatScreenState extends State<ChatScreen> {
         final theme = VolnaThemeManager.instance.current;
         final chat = tgService.chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
         final msgs = tgService.activeChatMessages;
+        List<Map<String, dynamic>> visible = msgs;
+        if (_isSearching) {
+          final q = _searchCtrl.text.trim().toLowerCase();
+          if (q.isNotEmpty) {
+            visible = msgs.where((m) => _extractCaptionOrText(m).toLowerCase().contains(q)).toList();
+          }
+        }
         return Scaffold(
           appBar: _buildTopBar(theme, tgService.getChatSubtitle(chat)),
           body: Column(
             children: [
+              if (_isSearching && _searchCtrl.text.trim().isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  color: theme.primary.withValues(alpha: 0.12),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Text(
+                    visible.isEmpty ? 'Ничего не найдено' : 'Найдено сообщений: ${visible.length}',
+                    style: TextStyle(color: theme.primary, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
               Expanded(
                 child: ListView.builder(
                   reverse: true,
                   controller: _scrollCtrl,
-                  itemCount: msgs.length,
-                  itemBuilder: (_, i) => _buildDaySeparatedRow(msgs, i),
+                  itemCount: visible.length,
+                  itemBuilder: (_, i) => _buildDaySeparatedRow(visible, i),
                 ),
               ),
               if (_replyingMessage != null)
