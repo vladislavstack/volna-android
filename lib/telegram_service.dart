@@ -21,6 +21,8 @@ class TelegramService extends ChangeNotifier {
   String authState = 'loading';
   // Длина кода подтверждения из authorizationStateWaitCode (обычно 5, бывает 6)
   int codeLength = 5;
+  bool _initializing = false;
+  int _lockRetries = 0;
   String connectionStatus = 'connecting';
   String? errorMessage;
   String? emailPattern;
@@ -64,6 +66,18 @@ class TelegramService extends ChangeNotifier {
   final Map<int, Map<String, dynamic>> userFullCache = {};
 
   Future<void> init() async {
+    // Двойной init создаёт второй клиент на ту же базу ->
+    // TDLib отвечает "Can't lock file ... already in use".
+    if (_initializing) return;
+    _initializing = true;
+    try {
+      await _initInternal();
+    } finally {
+      _initializing = false;
+    }
+  }
+
+  Future<void> _initInternal() async {
     await loadOfflineQueue();
     if (apiId == 12345678 || apiHash.contains('вставьте')) {
       authState = 'wait_phone';
@@ -281,7 +295,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.111.0',
+          'application_version': '3.101.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -304,6 +318,7 @@ class TelegramService extends ChangeNotifier {
         loadMeAndContacts();
         loadChats(limit: 100);
         _flushOfflineQueue();
+        _lockRetries = 0;
       } else if (stType == 'authorizationStateClosed') {
         chats.clear();
         chatFolders.clear();
@@ -311,6 +326,9 @@ class TelegramService extends ChangeNotifier {
         currentUser = null;
         authState = 'loading';
         notifyListeners();
+        // Ядро ещё не освободило файл базы: повторный init сразу же
+        // ловит "Can't lock file ... already in use". Даём паузу.
+        await Future.delayed(const Duration(seconds: 2));
         await init();
       }
     } else if (type == 'ok') {
@@ -665,6 +683,16 @@ class TelegramService extends ChangeNotifier {
       final msg = u['message']?.toString() ?? '';
       if (authState != 'ready' && msg == 'Unauthorized') {
         // Шум от запросов, ушедших до завершения входа, не показываем.
+      } else if (msg.contains("Can't lock file") && _lockRetries < 5) {
+        // База занята другим экземпляром ядра: закрываем текущего клиента
+        // и через паузу поднимаем ядро заново.
+        _lockRetries++;
+        _send({'@type': 'close'});
+        _clientId = null;
+        authState = 'loading';
+        notifyListeners();
+        await Future.delayed(const Duration(seconds: 2));
+        await init();
       } else if (msg != 'Chat list is empty' && msg != 'Not Found') {
         errorMessage = msg;
         notifyListeners();
