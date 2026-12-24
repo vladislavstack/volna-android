@@ -5,7 +5,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:crypto/crypto.dart';
 import 'dart:convert';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:dynamic_color/dynamic_color.dart';
 import 'telegram_service.dart';
 import 'auth_flow.dart';
 import 'main_screens.dart';
@@ -16,6 +18,9 @@ import 'theme_manager.dart';
 
 final TelegramService tgService = TelegramService();
 
+// Управление скрытием нижнего бара при скролле списка чатов
+final ValueNotifier<bool> hideNavNotifier = ValueNotifier<bool>(false);
+
 void main() {
   runZonedGuarded(() {
     WidgetsFlutterBinding.ensureInitialized();
@@ -24,7 +29,9 @@ void main() {
           child: Center(
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Text('Ошибка:\n${d.exception}', style: const TextStyle(color: Color(0xFF00F5D4), fontSize: 13)),
+              child: Text('Ошибка:\n${d.exception}',
+                  style:
+                      const TextStyle(color: Color(0xFF00F5D4), fontSize: 13)),
             ),
           ),
         );
@@ -40,19 +47,30 @@ class VolnaApp extends StatefulWidget {
 
 class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
   bool _locked = false;
+  bool _showSplash = true;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try { await AppLockStore.instance.load(); } catch (_) {}
+      try {
+        await AppLockStore.instance.load();
+      } catch (_) {}
       if (mounted) setState(() => _locked = AppLockStore.instance.enabled);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try { await VolnaThemeManager.instance.init(); } catch (_) {}
-      try { await tgService.init(); } catch (_) {}
-      try { await NotificationService.init(tgService); } catch (_) {}
+      try {
+        await VolnaThemeManager.instance.init();
+      } catch (_) {}
+      try {
+        await tgService.init();
+      } catch (_) {}
+      try {
+        await NotificationService.init(tgService);
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (mounted) setState(() => _showSplash = false);
     });
   }
 
@@ -67,27 +85,34 @@ class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       VolnaThemeManager.instance.refreshAutoDark();
       tgService.syncNow();
-    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
       tgService.setOnlineStatus(false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_showSplash) {
+      return VolnaSplash(onDone: () => setState(() => _showSplash = false));
+    }
     if (_locked) {
       return AppLockGate(onUnlocked: () => setState(() => _locked = false));
     }
     return ListenableBuilder(
       listenable: VolnaThemeManager.instance,
-      builder: (_, __) => MaterialApp(
-        title: 'Volna',
-        debugShowCheckedModeBanner: false,
-        theme: VolnaThemeManager.instance.buildThemeData(),
-        home: ListenableBuilder(
-          listenable: tgService,
-          builder: (_, __) => tgService.authState == 'ready'
-              ? const MainNavigationScreen()
-              : VolnaAuthFlow(tgService: tgService),
+      builder: (_, __) => DynamicColorBuilder(
+        builder: (lightDynamic, darkDynamic) => MaterialApp(
+          title: 'Volna',
+          debugShowCheckedModeBanner: false,
+          theme: VolnaThemeManager.instance.buildThemeData(
+              lightDynamic: lightDynamic, darkDynamic: darkDynamic),
+          home: ListenableBuilder(
+            listenable: tgService,
+            builder: (_, __) => tgService.authState == 'ready'
+                ? const MainNavigationScreen()
+                : VolnaAuthFlow(tgService: tgService),
+          ),
         ),
       ),
     );
@@ -100,7 +125,8 @@ class WinterHeaderSnow extends StatefulWidget {
   State<WinterHeaderSnow> createState() => _WinterHeaderSnowState();
 }
 
-class _WinterHeaderSnowState extends State<WinterHeaderSnow> with SingleTickerProviderStateMixin {
+class _WinterHeaderSnowState extends State<WinterHeaderSnow>
+    with SingleTickerProviderStateMixin {
   late AnimationController _ctrl;
   final List<Offset> _pts = [];
   final Random _rnd = Random();
@@ -109,15 +135,16 @@ class _WinterHeaderSnowState extends State<WinterHeaderSnow> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 10))
-      ..addListener(() {
-        if (!_isWinter) return;
-        for (int i = 0; i < _pts.length; i++) {
-          final ny = _pts[i].dy + 0.5;
-          _pts[i] = Offset(_pts[i].dx, ny > 70 ? -5 : ny);
-        }
-        setState(() {});
-      });
+    _ctrl =
+        AnimationController(vsync: this, duration: const Duration(seconds: 10))
+          ..addListener(() {
+            if (!_isWinter) return;
+            for (int i = 0; i < _pts.length; i++) {
+              final ny = _pts[i].dy + 0.5;
+              _pts[i] = Offset(_pts[i].dx, ny > 70 ? -5 : ny);
+            }
+            setState(() {});
+          });
     if (_isWinter) {
       for (int i = 0; i < 24; i++) {
         _pts.add(Offset(_rnd.nextDouble(), _rnd.nextDouble() * 70));
@@ -135,7 +162,8 @@ class _WinterHeaderSnowState extends State<WinterHeaderSnow> with SingleTickerPr
   @override
   Widget build(BuildContext context) => !_isWinter
       ? const SizedBox.shrink()
-      : IgnorePointer(child: CustomPaint(painter: _SnowPainter(_pts), size: Size.infinite));
+      : IgnorePointer(
+          child: CustomPaint(painter: _SnowPainter(_pts), size: Size.infinite));
 }
 
 class _SnowPainter extends CustomPainter {
@@ -148,7 +176,11 @@ class _SnowPainter extends CustomPainter {
       canvas.drawCircle(
         Offset(pts[i].dx * size.width, pts[i].dy),
         1.8,
-        Paint()..color = (i.isEven ? theme.primary : (theme.isDark ? Colors.white : theme.secondary)).withValues(alpha: 0.6),
+        Paint()
+          ..color = (i.isEven
+                  ? theme.primary
+                  : (theme.isDark ? Colors.white : theme.secondary))
+              .withValues(alpha: 0.6),
       );
     }
   }
@@ -160,7 +192,8 @@ class _SnowPainter extends CustomPainter {
 class AnimatedConnectionTitle extends StatefulWidget {
   const AnimatedConnectionTitle({super.key});
   @override
-  State<AnimatedConnectionTitle> createState() => _AnimatedConnectionTitleState();
+  State<AnimatedConnectionTitle> createState() =>
+      _AnimatedConnectionTitleState();
 }
 
 class _AnimatedConnectionTitleState extends State<AnimatedConnectionTitle> {
@@ -222,6 +255,8 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _idx = 0;
+  bool _fabOpen = false;
+
   @override
   void initState() {
     super.initState();
@@ -244,67 +279,282 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           ProfileTab(onOpenSettings: () => setState(() => _idx = 2)),
         ];
         return Scaffold(
-          appBar: _idx == 2 ? null : AppBar(
-            backgroundColor: theme.scaffoldBg,
-            flexibleSpace: const WinterHeaderSnow(),
-            title: const AnimatedConnectionTitle(),
-            actions: [
-              IconButton(
-                icon: Icon(Icons.search, color: theme.isDark ? Colors.white : Colors.black87),
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GlobalSearchScreen())),
-              ),
-              PopupMenuButton<String>(
-                icon: Icon(Icons.more_vert, color: theme.isDark ? Colors.white : Colors.black87),
-                color: theme.surfaceBg,
-                onSelected: (val) async {
-                  if (val == 'contacts') setState(() => _idx = 1);
-                  if (val == 'saved') {
-                    final s = await tgService.openSavedMessages();
-                    if (s != null && context.mounted) {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(chatId: s['id'] as int, chatTitle: 'Избранное')));
-                    }
-                  }
-                  if (val == 'update' && context.mounted) {
-                    VolnaUpdater.checkForUpdates(context, showNoUpdatesToast: true);
-                  }
+          appBar: _idx == 2
+              ? null
+              : AppBar(
+                  backgroundColor: theme.scaffoldBg,
+                  flexibleSpace: const WinterHeaderSnow(),
+                  title: const AnimatedConnectionTitle(),
+                  actions: [
+                    IconButton(
+                      icon: Icon(Icons.search,
+                          color: theme.isDark ? Colors.white : Colors.black87),
+                      onPressed: () => Navigator.push(
+                          context,
+                          CupertinoPageRoute(
+                              builder: (_) => const GlobalSearchScreen())),
+                    ),
+                    PopupMenuButton<String>(
+                      icon: Icon(Icons.more_vert,
+                          color: theme.isDark ? Colors.white : Colors.black87),
+                      color: theme.surfaceBg,
+                      onSelected: (val) async {
+                        if (val == 'contacts') setState(() => _idx = 1);
+                        if (val == 'saved') {
+                          final s = await tgService.openSavedMessages();
+                          if (s != null && context.mounted) {
+                            Navigator.push(
+                                context,
+                                CupertinoPageRoute(
+                                    builder: (_) => ChatScreen(
+                                        chatId: s['id'] as int,
+                                        chatTitle: 'Избранное')));
+                          }
+                        }
+                        if (val == 'update' && context.mounted) {
+                          VolnaUpdater.checkForUpdates(context,
+                              showNoUpdatesToast: true);
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                            value: 'contacts', child: Text('👤 Контакты')),
+                        PopupMenuItem(
+                            value: 'saved', child: Text('🔖 Избранное')),
+                        PopupMenuItem(
+                            value: 'update',
+                            child: Text('🔄 Проверить обновления')),
+                      ],
+                    ),
+                  ],
+                ),
+          body: pages[_idx],
+          floatingActionButton: _idx == 0 ? _buildFab(theme) : null,
+          bottomNavigationBar: ValueListenableBuilder<bool>(
+            valueListenable: hideNavNotifier,
+            builder: (_, hidden, __) => AnimatedContainer(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              height: (_idx == 0 && hidden) ? 0 : 84,
+              alignment: Alignment.bottomCenter,
+              clipBehavior: Clip.hardEdge,
+              decoration: const BoxDecoration(),
+              child: NavigationBar(
+                backgroundColor: theme.isDark ? theme.surfaceBg : Colors.white,
+                indicatorColor: theme.primary.withValues(alpha: 0.18),
+                selectedIndex: _idx,
+                onDestinationSelected: (i) {
+                  hideNavNotifier.value = false;
+                  setState(() => _idx = i);
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'contacts', child: Text('👤 Контакты')),
-                  PopupMenuItem(value: 'saved', child: Text('🔖 Избранное')),
-                  PopupMenuItem(value: 'update', child: Text('🔄 Проверить обновления')),
+                destinations: const [
+                  NavigationDestination(
+                      icon: Icon(Icons.chat_bubble_outline),
+                      selectedIcon: Icon(Icons.chat_bubble),
+                      label: 'Чаты'),
+                  NavigationDestination(
+                      icon: Icon(Icons.contacts_outlined),
+                      selectedIcon: Icon(Icons.contacts),
+                      label: 'Контакты'),
+                  NavigationDestination(
+                      icon: Icon(Icons.settings_outlined),
+                      selectedIcon: Icon(Icons.settings),
+                      label: 'Настройки'),
+                  NavigationDestination(
+                      icon: Icon(Icons.person_outline),
+                      selectedIcon: Icon(Icons.person),
+                      label: 'Профиль'),
                 ],
               ),
-            ],
-          ),
-          body: pages[_idx],
-          floatingActionButton: _idx == 0
-              ? FloatingActionButton(
-                  backgroundColor: theme.primary,
-                  foregroundColor: theme.isDark ? Colors.black : Colors.white,
-                  onPressed: () => setState(() => _idx = 1),
-                  child: const Icon(Icons.edit),
-                )
-              : null,
-          bottomNavigationBar: NavigationBar(
-            backgroundColor: theme.isDark ? theme.surfaceBg : Colors.white,
-            indicatorColor: theme.primary.withValues(alpha: 0.18),
-            selectedIndex: _idx,
-            onDestinationSelected: (i) => setState(() => _idx = i),
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Чаты'),
-              NavigationDestination(icon: Icon(Icons.contacts_outlined), selectedIcon: Icon(Icons.contacts), label: 'Контакты'),
-              NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Настройки'),
-              NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Профиль'),
-            ],
+            ),
           ),
         );
       },
+    );
+  }
+
+  // Плавающий FAB с раскрывающимся веером действий
+  Widget _buildFab(VolnaThemePreset theme) {
+    final fg = theme.isDark ? Colors.black : Colors.white;
+    return SizedBox(
+      width: 56,
+      height: 250,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        clipBehavior: Clip.none,
+        children: [
+          // Опции веера
+          _fabOption(theme, Icons.person_add_alt_1, 'Новый чат', _fabOpen, 0,
+              () {
+            setState(() {
+              _fabOpen = false;
+              _idx = 1;
+            });
+          }),
+          _fabOption(theme, Icons.group_add, 'Группа', _fabOpen, 1, () {
+            setState(() => _fabOpen = false);
+            showCreateGroupDialog(context, isChannel: false);
+          }),
+          _fabOption(theme, Icons.campaign_outlined, 'Канал', _fabOpen, 2, () {
+            setState(() => _fabOpen = false);
+            showCreateGroupDialog(context, isChannel: true);
+          }),
+          FloatingActionButton(
+            backgroundColor: theme.primary,
+            foregroundColor: fg,
+            onPressed: () => setState(() => _fabOpen = !_fabOpen),
+            child: AnimatedRotation(
+              turns: _fabOpen ? 0.125 : 0,
+              duration: const Duration(milliseconds: 200),
+              child: Icon(_fabOpen ? Icons.close : Icons.edit),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fabOption(VolnaThemePreset theme, IconData icon, String label,
+      bool open, int index, VoidCallback onTap) {
+    return AnimatedPositioned(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutBack,
+      bottom: open ? 72.0 + index * 60 : 8,
+      right: 8,
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 180),
+        opacity: open ? 1 : 0,
+        child: IgnorePointer(
+          ignoring: !open,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: theme.isDark ? const Color(0xFF1A1E2E) : Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.18),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2))
+                  ],
+                ),
+                child: Text(label,
+                    style: const TextStyle(
+                        fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+              const SizedBox(width: 8),
+              FloatingActionButton.small(
+                heroTag: 'fab_opt_$index',
+                backgroundColor: theme.secondary,
+                foregroundColor: theme.isDark ? Colors.black : Colors.white,
+                onPressed: onTap,
+                child: Icon(icon, size: 20),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
 
 class ChatsTab extends StatelessWidget {
   const ChatsTab({super.key});
+
+  // Горизонтальная строка закреплённых чатов над списком
+  Widget _buildPinnedRow(BuildContext context, VolnaThemePreset theme,
+      List<Map<String, dynamic>> allChats) {
+    final pinned = allChats
+        .where((c) => tgService.pinnedChatIds.contains(c['id']))
+        .toList();
+    if (pinned.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.only(top: 6, bottom: 4),
+      height: 96,
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        itemCount: pinned.length,
+        itemBuilder: (_, i) {
+          final chat = pinned[i];
+          final int chatId = chat['id'] as int;
+          final String title = chat['title']?.toString() ?? 'Чат';
+          final avatar = tgService
+              .getFilePath(chat['photo']?['small'] as Map<String, dynamic>?);
+          final unread = chat['unread_count'] ?? 0;
+          return Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: GestureDetector(
+              onTap: () => Navigator.push(
+                context,
+                CupertinoPageRoute(
+                    builder: (_) => ChatScreen(
+                        chatId: chatId, chatTitle: title, avatarPath: avatar)),
+              ),
+              child: SizedBox(
+                width: 64,
+                child: Column(
+                  children: [
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Hero(
+                          tag: 'avatar_$chatId',
+                          child: CircleAvatar(
+                            radius: 26,
+                            backgroundColor:
+                                theme.secondary.withValues(alpha: 0.25),
+                            backgroundImage:
+                                avatar != null ? FileImage(File(avatar)) : null,
+                            child: avatar == null
+                                ? Text(
+                                    title.isNotEmpty
+                                        ? title[0].toUpperCase()
+                                        : '?',
+                                    style: TextStyle(
+                                        color: theme.primary,
+                                        fontWeight: FontWeight.bold))
+                                : null,
+                          ),
+                        ),
+                        if (unread > 0)
+                          Positioned(
+                            right: -2,
+                            top: -2,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                  color: theme.primary,
+                                  borderRadius: BorderRadius.circular(9)),
+                              child: Text('$unread',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold)),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11)),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   String _fmtTime(int? ts) {
     if (ts == null || ts == 0) return '';
     final dt = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
@@ -319,16 +569,20 @@ class ChatsTab extends StatelessWidget {
     final c = msg['content'] as Map<String, dynamic>?;
     final t = c?['@type']?.toString() ?? '';
     if (t == 'messageText') return c?['text']?['text']?.toString() ?? '';
-    if (t == 'messagePhoto') return '🖼 ${c?['caption']?['text'] ?? 'Фото / Открытка'}';
+    if (t == 'messagePhoto')
+      return '🖼 ${c?['caption']?['text'] ?? 'Фото / Открытка'}';
     if (t == 'messageVoiceNote') return '🎤 Голосовое сообщение';
-    if (t == 'messageVideoNote' || t == 'messageVideo') return '⭕ Видеосообщение';
-    if (t == 'messageSticker') return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
+    if (t == 'messageVideoNote' || t == 'messageVideo')
+      return '⭕ Видеосообщение';
+    if (t == 'messageSticker')
+      return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
     if (t == 'messageAnimation') return '👾 GIF';
     return '📎 Вложение';
   }
 
   // Меню чата по долгому тапу на строку списка: закрепить, звук, архив
-  void _showChatActions(BuildContext context, int chatId, Map<String, dynamic> chat, String title) {
+  void _showChatActions(BuildContext context, int chatId,
+      Map<String, dynamic> chat, String title) {
     final theme = VolnaThemeManager.instance.current;
     final dynamic mf = chat['notification_settings']?['mute_for'] ?? 0;
     final bool muted = mf is int && mf > 0;
@@ -345,18 +599,32 @@ class ChatsTab extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
               ListTile(
-                leading: Icon(tgService.pinnedChatIds.contains(chatId) ? Icons.push_pin_outlined : Icons.push_pin, color: theme.primary),
-                title: Text(tgService.pinnedChatIds.contains(chatId) ? 'Открепить чат' : 'Закрепить чат'),
+                leading: Icon(
+                    tgService.pinnedChatIds.contains(chatId)
+                        ? Icons.push_pin_outlined
+                        : Icons.push_pin,
+                    color: theme.primary),
+                title: Text(tgService.pinnedChatIds.contains(chatId)
+                    ? 'Открепить чат'
+                    : 'Закрепить чат'),
                 onTap: () {
                   Navigator.pop(context);
-                  tgService.toggleChatPinned(chatId, !tgService.pinnedChatIds.contains(chatId));
+                  tgService.toggleChatPinned(
+                      chatId, !tgService.pinnedChatIds.contains(chatId));
                 },
               ),
               ListTile(
-                leading: Icon(muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined, color: theme.primary),
+                leading: Icon(
+                    muted
+                        ? Icons.notifications_active_outlined
+                        : Icons.notifications_off_outlined,
+                    color: theme.primary),
                 title: Text(muted ? 'Включить звук' : 'Отключить звук'),
                 onTap: () {
                   Navigator.pop(context);
@@ -365,10 +633,13 @@ class ChatsTab extends StatelessWidget {
               ),
               ListTile(
                 leading: Icon(Icons.archive_outlined, color: theme.primary),
-                title: Text(tgService.archivedChatIds.contains(chatId) ? 'Вернуть из архива' : 'Архивировать'),
+                title: Text(tgService.archivedChatIds.contains(chatId)
+                    ? 'Вернуть из архива'
+                    : 'Архивировать'),
                 onTap: () {
                   Navigator.pop(context);
-                  tgService.setChatArchived(chatId, !tgService.archivedChatIds.contains(chatId));
+                  tgService.setChatArchived(
+                      chatId, !tgService.archivedChatIds.contains(chatId));
                 },
               ),
             ],
@@ -380,10 +651,12 @@ class ChatsTab extends StatelessWidget {
 
   // Предварительный просмотр чата по долгому нажатию на аватар.
   // История подтягивается через getChatHistory — сообщения НЕ отмечаются прочитанными.
-  Future<void> _showChatPreview(BuildContext context, int chatId, String title, String? avatar) async {
+  Future<void> _showChatPreview(
+      BuildContext context, int chatId, String title, String? avatar) async {
     final List<Map<String, dynamic>> msgs = await tgService
         .fetchHistoryPreview(chatId, 14)
-        .timeout(const Duration(seconds: 6), onTimeout: () => <Map<String, dynamic>>[]);
+        .timeout(const Duration(seconds: 6),
+            onTimeout: () => <Map<String, dynamic>>[]);
     if (!context.mounted) return;
     final theme = VolnaThemeManager.instance.current;
     final bool isDark = theme.isDark;
@@ -404,20 +677,31 @@ class ChatsTab extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                 decoration: BoxDecoration(
                   color: theme.primary.withValues(alpha: 0.12),
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(24)),
                 ),
                 child: Row(
                   children: [
                     CircleAvatar(
                       radius: 20,
                       backgroundColor: theme.primary.withValues(alpha: 0.2),
-                      backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
+                      backgroundImage:
+                          avatar != null ? FileImage(File(avatar)) : null,
                       child: avatar == null
-                          ? Text(title.isNotEmpty ? title[0].toUpperCase() : '?', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold))
+                          ? Text(
+                              title.isNotEmpty ? title[0].toUpperCase() : '?',
+                              style: TextStyle(
+                                  color: theme.primary,
+                                  fontWeight: FontWeight.bold))
                           : null,
                     ),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold))),
+                    Expanded(
+                        child: Text(title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold))),
                   ],
                 ),
               ),
@@ -425,7 +709,9 @@ class ChatsTab extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 6, bottom: 4),
                 child: Text(
                   'Предпросмотр: сообщения не читаются',
-                  style: TextStyle(color: isDark ? Colors.white38 : Colors.black38, fontSize: 11.5),
+                  style: TextStyle(
+                      color: isDark ? Colors.white38 : Colors.black38,
+                      fontSize: 11.5),
                 ),
               ),
               Expanded(
@@ -433,32 +719,47 @@ class ChatsTab extends StatelessWidget {
                     ? Center(
                         child: Text(
                           'Последние сообщения ещё не загружены',
-                          style: TextStyle(color: isDark ? Colors.white38 : Colors.black38),
+                          style: TextStyle(
+                              color: isDark ? Colors.white38 : Colors.black38),
                         ),
                       )
                     : ListView.builder(
                         reverse: true,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
                         itemCount: msgs.length,
                         itemBuilder: (_, i) {
                           final m = msgs[i];
                           final bool isOut = m['is_outgoing'] == true;
                           final text = _previewText(m);
                           return Align(
-                            alignment: isOut ? Alignment.centerRight : Alignment.centerLeft,
+                            alignment: isOut
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
                             child: Container(
                               margin: const EdgeInsets.symmetric(vertical: 3),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 7),
+                              constraints: BoxConstraints(
+                                  maxWidth:
+                                      MediaQuery.of(context).size.width * 0.75),
                               decoration: BoxDecoration(
-                                color: isOut ? theme.primary.withValues(alpha: 0.85) : (isDark ? const Color(0xFF1A2130) : const Color(0xFFF1F3F6)),
+                                color: isOut
+                                    ? theme.primary.withValues(alpha: 0.85)
+                                    : (isDark
+                                        ? const Color(0xFF1A2130)
+                                        : const Color(0xFFF1F3F6)),
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: Text(
                                 text,
                                 style: TextStyle(
                                   fontSize: 13.5,
-                                  color: isOut ? Colors.black87 : (isDark ? Colors.white : Colors.black87),
+                                  color: isOut
+                                      ? Colors.black87
+                                      : (isDark
+                                          ? Colors.white
+                                          : Colors.black87),
                                 ),
                               ),
                             ),
@@ -481,7 +782,8 @@ class ChatsTab extends StatelessWidget {
     final cap = c?['caption']?['text']?.toString();
     if (cap != null && cap.isNotEmpty) return cap;
     final kind = c?['@type']?.toString() ?? '';
-    if (kind == 'messageSticker') return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
+    if (kind == 'messageSticker')
+      return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
     if (kind == 'messagePhoto') return '🖼 Фотография';
     if (kind == 'messageVoiceNote') return '🎤 Голосовое сообщение';
     if (kind == 'messageVideoNote') return '⭕ Видеосообщение';
@@ -494,7 +796,8 @@ class ChatsTab extends StatelessWidget {
     final int uId = type?['user_id'] ?? 0;
     if (uId == (tgService.currentUser?['id'] ?? 0)) return false;
     // Боты не считаются «в сети»
-    if (tgService.usersCache[uId]?['type']?['@type'] == 'userTypeBot') return false;
+    if (tgService.usersCache[uId]?['type']?['@type'] == 'userTypeBot')
+      return false;
     return tgService.usersCache[uId]?['status']?['@type'] == 'userStatusOnline';
   }
 
@@ -504,7 +807,8 @@ class ChatsTab extends StatelessWidget {
       listenable: Listenable.merge([tgService, VolnaThemeManager.instance]),
       builder: (context, _) {
         final theme = VolnaThemeManager.instance.current;
-        if (tgService.chats.isEmpty) return const Center(child: Text('Загрузка чатов...'));
+        if (tgService.chats.isEmpty)
+          return const Center(child: Text('Загрузка чатов...'));
         final filtered = tgService.getFilteredChats();
 
         return Column(children: [
@@ -513,7 +817,8 @@ class ChatsTab extends StatelessWidget {
               height: 46,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -533,7 +838,8 @@ class ChatsTab extends StatelessWidget {
                   ),
                   ...tgService.chatFolders.map((folder) {
                     final int fId = folder['id'] ?? 0;
-                    final String fTitle = folder['title']?.toString() ?? 'Папка';
+                    final String fTitle =
+                        folder['title']?.toString() ?? 'Папка';
                     final bool sel = tgService.selectedFolderId == fId;
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
@@ -569,7 +875,10 @@ class ChatsTab extends StatelessWidget {
                         Center(
                           child: Text(
                             'В этой папке пока нет чатов',
-                            style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black45),
+                            style: TextStyle(
+                                color: theme.isDark
+                                    ? Colors.white54
+                                    : Colors.black45),
                           ),
                         ),
                       ],
@@ -585,40 +894,57 @@ class ChatsTab extends StatelessWidget {
                         final chat = filtered[i];
                         final int chatId = chat['id'] as int;
                         final String title = chat['title']?.toString() ?? 'Чат';
-                        final lastMsg = chat['last_message'] as Map<String, dynamic>?;
+                        final lastMsg =
+                            chat['last_message'] as Map<String, dynamic>?;
                         final bool isOut = lastMsg?['is_outgoing'] == true;
                         final bool isRead = isOut &&
-                            (lastMsg?['id'] ?? 0) <= (tgService.lastReadOutboxIds[chatId] ?? 0) &&
+                            (lastMsg?['id'] ?? 0) <=
+                                (tgService.lastReadOutboxIds[chatId] ?? 0) &&
                             (lastMsg?['id'] ?? 0) > 0;
                         final int unread = chat['unread_count'] ?? 0;
-                        final avatar = tgService.getFilePath(chat['photo']?['small'] as Map<String, dynamic>?);
+                        final avatar = tgService.getFilePath(
+                            chat['photo']?['small'] as Map<String, dynamic>?);
                         final bool online = _isPeerOnline(chat);
 
                         return ListTile(
-                          onLongPress: () => _showChatActions(context, chatId, chat, title),
+                          onLongPress: () =>
+                              _showChatActions(context, chatId, chat, title),
                           onTap: () => Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (_) => ChatScreen(chatId: chatId, chatTitle: title, avatarPath: avatar)),
+                            CupertinoPageRoute(
+                                builder: (_) => ChatScreen(
+                                    chatId: chatId,
+                                    chatTitle: title,
+                                    avatarPath: avatar)),
                           ),
                           leading: Stack(
                             alignment: Alignment.bottomRight,
                             children: [
                               GestureDetector(
-                                onLongPress: () => _showChatPreview(context, chatId, title, avatar),
+                                onLongPress: () => _showChatPreview(
+                                    context, chatId, title, avatar),
                                 child: Hero(
                                   tag: 'avatar_$chatId',
                                   child: CircleAvatar(
-                                radius: 26,
-                                backgroundColor: theme.secondary.withValues(alpha: 0.25),
-                                backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
-                                child: avatar == null
-                                    ? Text(
-                                        title.isNotEmpty ? title[0].toUpperCase() : '?',
-                                        style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 20),
-                                      )
-                                    : null,
-                              ),
-                              ),
+                                    radius: 26,
+                                    backgroundColor:
+                                        theme.secondary.withValues(alpha: 0.25),
+                                    backgroundImage: avatar != null
+                                        ? FileImage(File(avatar))
+                                        : null,
+                                    child: avatar == null
+                                        ? Text(
+                                            title.isNotEmpty
+                                                ? title[0].toUpperCase()
+                                                : '?',
+                                            style: TextStyle(
+                                                color: theme.primary,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 20),
+                                          )
+                                        : null,
+                                  ),
+                                ),
                               ),
                               if (online)
                                 Container(
@@ -627,7 +953,8 @@ class ChatsTab extends StatelessWidget {
                                   decoration: BoxDecoration(
                                     color: const Color(0xFF22C55E),
                                     shape: BoxShape.circle,
-                                    border: Border.all(color: theme.scaffoldBg, width: 2),
+                                    border: Border.all(
+                                        color: theme.scaffoldBg, width: 2),
                                   ),
                                 ),
                             ],
@@ -638,21 +965,30 @@ class ChatsTab extends StatelessWidget {
                                 title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 16),
                               ),
                             ),
                             if (isOut)
                               Icon(
                                 isRead ? Icons.done_all : Icons.done,
                                 size: 16,
-                                color: isRead ? theme.primary : (theme.isDark ? Colors.white38 : Colors.black38),
+                                color: isRead
+                                    ? theme.primary
+                                    : (theme.isDark
+                                        ? Colors.white38
+                                        : Colors.black38),
                               ),
                             const SizedBox(width: 4),
                             Text(
                               _fmtTime(lastMsg?['date'] as int?),
                               style: TextStyle(
                                 fontSize: 12,
-                                color: unread > 0 ? theme.primary : (theme.isDark ? Colors.white38 : Colors.black45),
+                                color: unread > 0
+                                    ? theme.primary
+                                    : (theme.isDark
+                                        ? Colors.white38
+                                        : Colors.black45),
                               ),
                             ),
                           ]),
@@ -666,21 +1002,31 @@ class ChatsTab extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 14,
-                                  fontStyle: tgService.typingUsers[chatId] != null ? FontStyle.italic : FontStyle.normal,
+                                  fontStyle:
+                                      tgService.typingUsers[chatId] != null
+                                          ? FontStyle.italic
+                                          : FontStyle.normal,
                                   color: tgService.typingUsers[chatId] != null
                                       ? theme.primary
-                                      : (theme.isDark ? Colors.white60 : Colors.black54),
+                                      : (theme.isDark
+                                          ? Colors.white60
+                                          : Colors.black54),
                                 ),
                               ),
                             ),
                             if (unread > 0)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(color: theme.primary, borderRadius: BorderRadius.circular(12)),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                    color: theme.primary,
+                                    borderRadius: BorderRadius.circular(12)),
                                 child: Text(
                                   '$unread',
                                   style: TextStyle(
-                                    color: theme.isDark ? Colors.black : Colors.white,
+                                    color: theme.isDark
+                                        ? Colors.black
+                                        : Colors.white,
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -701,7 +1047,9 @@ class ChatsTab extends StatelessWidget {
 class ContactsTab extends StatelessWidget {
   const ContactsTab({super.key});
 
-  Future<void> _createGroupDialog(BuildContext context, {required bool isChannel}) async {
+// Диалог создания группы/канала (используется из вкладки «Контакты» и из FAB)
+  Future<void> showCreateGroupDialog(BuildContext context,
+      {required bool isChannel}) async {
     final theme = VolnaThemeManager.instance.current;
     final titleCtrl = TextEditingController();
     final selected = <int>{};
@@ -709,8 +1057,11 @@ class ContactsTab extends StatelessWidget {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
-          backgroundColor: theme.isDark ? const Color(0xFF131622) : Colors.white,
-          title: Text(isChannel ? 'Новый канал' : 'Новая группа', style: TextStyle(color: theme.isDark ? Colors.white : Colors.black87)),
+          backgroundColor:
+              theme.isDark ? const Color(0xFF131622) : Colors.white,
+          title: Text(isChannel ? 'Новый канал' : 'Новая группа',
+              style: TextStyle(
+                  color: theme.isDark ? Colors.white : Colors.black87)),
           content: SizedBox(
             width: 320,
             child: Column(
@@ -722,7 +1073,10 @@ class ContactsTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 if (!isChannel) ...[
-                  const Align(alignment: Alignment.centerLeft, child: Text('Участники:', style: TextStyle(fontSize: 13))),
+                  const Align(
+                      alignment: Alignment.centerLeft,
+                      child:
+                          Text('Участники:', style: TextStyle(fontSize: 13))),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 220),
                     child: ListView.builder(
@@ -731,12 +1085,17 @@ class ContactsTab extends StatelessWidget {
                       itemBuilder: (_, i) {
                         final uid = tgService.contactUserIds[i];
                         final u = tgService.usersCache[uid];
-                        final name = '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'.trim();
+                        final name =
+                            '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'
+                                .trim();
                         return CheckboxListTile(
                           dense: true,
                           value: selected.contains(uid),
-                          onChanged: (v) => setState(() => v == true ? selected.add(uid) : selected.remove(uid)),
-                          title: Text(name, style: const TextStyle(fontSize: 13.5)),
+                          onChanged: (v) => setState(() => v == true
+                              ? selected.add(uid)
+                              : selected.remove(uid)),
+                          title: Text(name,
+                              style: const TextStyle(fontSize: 13.5)),
                         );
                       },
                     ),
@@ -746,7 +1105,9 @@ class ContactsTab extends StatelessWidget {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Отмена')),
             TextButton(
               onPressed: () {
                 if (titleCtrl.text.trim().isEmpty) return;
@@ -766,7 +1127,9 @@ class ContactsTab extends StatelessWidget {
         tgService.createNewGroup(selected.toList(), titleCtrl.text.trim());
       }
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(isChannel ? 'Канал создаётся...' : 'Группа создаётся...')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(
+                isChannel ? 'Канал создаётся...' : 'Группа создаётся...')));
       }
     }
   }
@@ -788,7 +1151,8 @@ class ContactsTab extends StatelessWidget {
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.group_add, size: 18),
                       label: const Text('Создать группу'),
-                      onPressed: () => _createGroupDialog(context, isChannel: false),
+                      onPressed: () =>
+                          showCreateGroupDialog(context, isChannel: false),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -796,7 +1160,8 @@ class ContactsTab extends StatelessWidget {
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.campaign_outlined, size: 18),
                       label: const Text('Создать канал'),
-                      onPressed: () => _createGroupDialog(context, isChannel: true),
+                      onPressed: () =>
+                          showCreateGroupDialog(context, isChannel: true),
                     ),
                   ),
                 ],
@@ -805,41 +1170,66 @@ class ContactsTab extends StatelessWidget {
             Expanded(
               child: ids.isEmpty
                   ? Center(
-                      child: Text('Список контактов пуст', style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black45)),
+                      child: Text('Список контактов пуст',
+                          style: TextStyle(
+                              color: theme.isDark
+                                  ? Colors.white54
+                                  : Colors.black45)),
                     )
                   : ListView.builder(
-          padding: const EdgeInsets.all(12),
-          itemCount: ids.length,
-          itemBuilder: (context, i) {
-            final u = tgService.usersCache[ids[i]];
-            final name = '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'.trim();
-            final avatar = tgService.getFilePath(u?['profile_photo']?['small'] as Map<String, dynamic>?);
-            return Card(
-              color: theme.surfaceBg,
-              child: ListTile(
-                onTap: () async {
-                  final c = await tgService.createPrivateChat(ids[i]);
-                  if (context.mounted) {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => ChatScreen(chatId: c['id'] as int, chatTitle: c['title'] as String, avatarPath: avatar)),
-                    );
-                  }
-                },
-                leading: CircleAvatar(
-                  backgroundColor: theme.secondary.withValues(alpha: 0.25),
-                  backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
-                  child: avatar == null ? Text(name.isNotEmpty ? name[0].toUpperCase() : '?') : null,
-                ),
-                title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(
-                  '+${u?['phone_number'] ?? ''}',
-                  style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black54, fontSize: 12),
-                ),
-              ),
-            );
-          },
-                  ),
+                      padding: const EdgeInsets.all(12),
+                      itemCount: ids.length,
+                      itemBuilder: (context, i) {
+                        final u = tgService.usersCache[ids[i]];
+                        final name =
+                            '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'
+                                .trim();
+                        final avatar = tgService.getFilePath(u?['profile_photo']
+                            ?['small'] as Map<String, dynamic>?);
+                        return Card(
+                          color: theme.surfaceBg,
+                          child: ListTile(
+                            onTap: () async {
+                              final c =
+                                  await tgService.createPrivateChat(ids[i]);
+                              if (context.mounted) {
+                                Navigator.push(
+                                  context,
+                                  CupertinoPageRoute(
+                                      builder: (_) => ChatScreen(
+                                          chatId: c['id'] as int,
+                                          chatTitle: c['title'] as String,
+                                          avatarPath: avatar)),
+                                );
+                              }
+                            },
+                            leading: CircleAvatar(
+                              backgroundColor:
+                                  theme.secondary.withValues(alpha: 0.25),
+                              backgroundImage: avatar != null
+                                  ? FileImage(File(avatar))
+                                  : null,
+                              child: avatar == null
+                                  ? Text(name.isNotEmpty
+                                      ? name[0].toUpperCase()
+                                      : '?')
+                                  : null,
+                            ),
+                            title: Text(name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold)),
+                            subtitle: Text(
+                              '+${u?['phone_number'] ?? ''}',
+                              style: TextStyle(
+                                  color: theme.isDark
+                                      ? Colors.white54
+                                      : Colors.black54,
+                                  fontSize: 12),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         );
@@ -877,7 +1267,8 @@ class AppLockStore {
   Future<void> save() async {
     try {
       final f = await file;
-      await f.writeAsString(jsonEncode({'enabled': enabled, 'pin_hash': pinHash ?? ''}));
+      await f.writeAsString(
+          jsonEncode({'enabled': enabled, 'pin_hash': pinHash ?? ''}));
     } catch (_) {}
   }
 
@@ -886,7 +1277,9 @@ class AppLockStore {
     enabled = true;
   }
 
-  bool checkPin(String pin) => pinHash != null && pinHash == sha256.convert(utf8.encode(pin.trim())).toString();
+  bool checkPin(String pin) =>
+      pinHash != null &&
+      pinHash == sha256.convert(utf8.encode(pin.trim())).toString();
 }
 
 class AppLockGate extends StatefulWidget {
@@ -924,7 +1317,8 @@ class _AppLockGateState extends State<AppLockGate> {
       final auth = LocalAuthentication();
       final ok = await auth.authenticate(
         localizedReason: 'Разблокируйте Волна',
-        options: const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
+        options:
+            const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
       );
       if (ok) widget.onUnlocked();
     } catch (_) {}
@@ -951,9 +1345,14 @@ class _AppLockGateState extends State<AppLockGate> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.lock_outline, color: Color(0xFF00F5D4), size: 56),
+                const Icon(Icons.lock_outline,
+                    color: Color(0xFF00F5D4), size: 56),
                 const SizedBox(height: 16),
-                const Text('Волна заблокирована', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                const Text('Волна заблокирована',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold)),
                 const SizedBox(height: 28),
                 TextField(
                   controller: _pinCtrl,
@@ -961,31 +1360,39 @@ class _AppLockGateState extends State<AppLockGate> {
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontSize: 22, letterSpacing: 8),
+                  style: const TextStyle(
+                      color: Colors.white, fontSize: 22, letterSpacing: 8),
                   decoration: InputDecoration(
                     counterText: '',
                     hintText: 'PIN-код',
                     hintStyle: const TextStyle(color: Colors.white24),
                     filled: true,
                     fillColor: const Color(0xFF131622),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none),
                   ),
                   onSubmitted: (_) => _pin(),
                 ),
                 if (_error.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
-                    child: Text(_error, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                    child: Text(_error,
+                        style: const TextStyle(
+                            color: Colors.redAccent, fontSize: 12)),
                   ),
                 const SizedBox(height: 18),
                 FilledButton(
                   onPressed: _pin,
-                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF00F5D4), foregroundColor: Colors.black),
+                  style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF00F5D4),
+                      foregroundColor: Colors.black),
                   child: const Text('Войти'),
                 ),
                 if (_canBiometric)
                   IconButton(
-                    icon: const Icon(Icons.fingerprint, color: Color(0xFF00F5D4), size: 44),
+                    icon: const Icon(Icons.fingerprint,
+                        color: Color(0xFF00F5D4), size: 44),
                     onPressed: _busy ? null : _biometric,
                   ),
               ],
@@ -995,4 +1402,175 @@ class _AppLockGateState extends State<AppLockGate> {
       ),
     );
   }
+}
+
+// ================= Splash-экран =================
+
+class VolnaSplash extends StatefulWidget {
+  final VoidCallback onDone;
+  const VolnaSplash({super.key, required this.onDone});
+
+  @override
+  State<VolnaSplash> createState() => _VolnaSplashState();
+}
+
+class _VolnaSplashState extends State<VolnaSplash>
+    with TickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 900))
+    ..repeat(reverse: true);
+  late final AnimationController _fade = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 500));
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.delayed(const Duration(milliseconds: 1100), () async {
+      await _fade.forward();
+      if (mounted) widget.onDone();
+    });
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0B10),
+      body: Center(
+        child: FadeTransition(
+          opacity: Tween<double>(begin: 1, end: 0)
+              .animate(CurvedAnimation(parent: _fade, curve: Curves.easeIn)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ScaleTransition(
+                scale: Tween<double>(begin: 0.92, end: 1.08).animate(
+                    CurvedAnimation(parent: _pulse, curve: Curves.easeInOut)),
+                child: Container(
+                  padding: const EdgeInsets.all(28),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                        colors: [Color(0xFF00F5D4), Color(0xFF00BBF9)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight),
+                  ),
+                  child: const Icon(Icons.waves, size: 52, color: Colors.black),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text('Волна',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 26,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 4)),
+              const SizedBox(height: 6),
+              Text('общаемся по-своему',
+                  style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.5),
+                      fontSize: 13)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ================= Скелетоны загрузки =================
+
+class SkeletonList extends StatelessWidget {
+  const SkeletonList({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      itemCount: 7,
+      itemBuilder: (_, i) => const Padding(
+        padding: EdgeInsets.only(bottom: 14),
+        child: Row(
+          children: [
+            ShimmerBox(width: 52, height: 52, radius: 26),
+            SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ShimmerBox(width: 140, height: 13, radius: 6),
+                  SizedBox(height: 8),
+                  ShimmerBox(width: 220, height: 11, radius: 6),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ShimmerBox extends StatefulWidget {
+  final double width;
+  final double height;
+  final double radius;
+  const ShimmerBox(
+      {super.key,
+      required this.width,
+      required this.height,
+      required this.radius});
+
+  @override
+  State<ShimmerBox> createState() => _ShimmerBoxState();
+}
+
+class _ShimmerBoxState extends State<ShimmerBox>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1300))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final base = dark ? Colors.white10 : Colors.black12;
+    final hi = dark ? Colors.white24 : Colors.black26;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) => Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(widget.radius),
+          gradient: LinearGradient(
+            colors: [base, hi, base],
+            stops: const [0, 0.5, 1],
+            transform: _SlideGradientTransform(_c.value * 2 - 1.4),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SlideGradientTransform extends GradientTransform {
+  final double dx;
+  const _SlideGradientTransform(this.dx);
+
+  @override
+  Matrix4? transform(Rect bounds, {TextDirection? textDirection}) =>
+      Matrix4.translationValues(bounds.width * dx, 0, 0);
 }
