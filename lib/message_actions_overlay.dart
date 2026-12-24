@@ -2,9 +2,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'telegram_service.dart';
+import 'package:gal/gal.dart';
 
 class MessageActionsOverlay {
-  static const List<String> _quickEmojis = ['❤️', '👍', '🔥', '😂', '😮', '😢', '👏'];
+  static const List<String> _quickEmojis = ['鉂わ笍', '馃憤', '馃敟', '馃槀', '馃槷', '馃槩', '馃憦'];
 
   static void show({
     required BuildContext context,
@@ -35,7 +36,7 @@ class MessageActionsOverlay {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Панель быстрых реакций
+                // 袩邪薪械谢褜 斜褘褋褌褉褘褏 褉械邪泻褑懈泄
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
@@ -69,7 +70,7 @@ class MessageActionsOverlay {
                   ),
                 ),
                 const SizedBox(height: 10),
-                // Меню действий
+                // 袦械薪褞 写械泄褋褌胁懈泄
                 Container(
                   decoration: BoxDecoration(
                     color: const Color(0xFF131622),
@@ -81,7 +82,7 @@ class MessageActionsOverlay {
                     children: [
                       ListTile(
                         leading: const Icon(Icons.reply, color: Color(0xFF00F5D4)),
-                        title: const Text('Ответить'),
+                        title: const Text('袨褌胁械褌懈褌褜'),
                         onTap: () {
                           Navigator.pop(ctx);
                           onReply();
@@ -90,18 +91,18 @@ class MessageActionsOverlay {
                       if (isText && textContent.isNotEmpty)
                         ListTile(
                           leading: const Icon(Icons.copy, color: Colors.white70),
-                          title: const Text('Скопировать текст'),
+                          title: const Text('小泻芯锌懈褉芯胁邪褌褜 褌械泻褋褌'),
                           onTap: () {
                             Clipboard.setData(ClipboardData(text: textContent));
                             Navigator.pop(ctx);
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Текст скопирован')),
+                              const SnackBar(content: Text('孝械泻褋褌 褋泻芯锌懈褉芯胁邪薪')),
                             );
                           },
                         ),
                       ListTile(
                         leading: const Icon(Icons.forward, color: Color(0xFF00F5D4)),
-                        title: const Text('Переслать'),
+                        title: const Text('袩械褉械褋谢邪褌褜'),
                         onTap: () {
                           Navigator.pop(ctx);
                           showForwardSheet(
@@ -112,13 +113,22 @@ class MessageActionsOverlay {
                           );
                         },
                       ),
+                      if (content?['@type'] == 'messagePhoto' || content?['@type'] == 'messageVideo' || content?['@type'] == 'messageVideoNote')
+                        ListTile(
+                          leading: const Icon(Icons.download_outlined, color: Color(0xFF00F5D4)),
+                          title: const Text('小芯褏褉邪薪懈褌褜 胁 谐邪谢械褉械褞'),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _saveToGallery(context, tgService, message);
+                          },
+                        ),
                       if (msgId > 0)
                         ListTile(
                           leading: Icon(
                             isPinned ? Icons.push_pin_outlined : Icons.push_pin,
                             color: const Color(0xFF00F5D4),
                           ),
-                          title: Text(isPinned ? 'Открепить сообщение' : 'Закрепить сообщение'),
+                          title: Text(isPinned ? '袨褌泻褉械锌懈褌褜 褋芯芯斜褖械薪懈械' : '袟邪泻褉械锌懈褌褜 褋芯芯斜褖械薪懈械'),
                           onTap: () {
                             Navigator.pop(ctx);
                             if (isPinned) {
@@ -131,7 +141,7 @@ class MessageActionsOverlay {
                       if (isMe && isText && msgId > 0)
                         ListTile(
                           leading: const Icon(Icons.edit, color: Colors.white70),
-                          title: const Text('Изменить'),
+                          title: const Text('袠蟹屑械薪懈褌褜'),
                           onTap: () {
                             Navigator.pop(ctx);
                             onEdit();
@@ -140,7 +150,7 @@ class MessageActionsOverlay {
                       if (msgId > 0)
                         ListTile(
                           leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                          title: const Text('Удалить', style: TextStyle(color: Colors.redAccent)),
+                          title: const Text('校写邪谢懈褌褜', style: TextStyle(color: Colors.redAccent)),
                           onTap: () {
                             Navigator.pop(ctx);
                             tgService.deleteMessages(chatId, [msgId], revoke: true);
@@ -155,6 +165,34 @@ class MessageActionsOverlay {
         );
       },
     );
+  }
+
+  static Future<void> _saveToGallery(BuildContext context, TelegramService tgService, Map<String, dynamic> msg) async {
+    final c = msg['content'] as Map<String, dynamic>?;
+    final kind = c?['@type']?.toString() ?? '';
+    String? path;
+    if (kind == 'messagePhoto') {
+      final sizes = (c?['photo']?['sizes'] as List?)?.cast<Map<String, dynamic>>() ?? const <Map<String, dynamic>>[];
+      if (sizes.isNotEmpty) path = tgService.getFilePath(sizes.last['photo'] as Map<String, dynamic>?);
+    } else if (kind == 'messageVideo') {
+      path = tgService.getFilePath(c?['video'] as Map<String, dynamic>?);
+    } else if (kind == 'messageVideoNote') {
+      path = tgService.getFilePath(c?['video_note'] as Map<String, dynamic>?);
+    }
+    if (path == null || path.isEmpty || !File(path).existsSync()) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('肖邪泄谢 械褖褢 薪械 蟹邪谐褉褍卸械薪 鈥� 锌芯写芯卸写懈褌械 锌邪褉褍 褋械泻褍薪写')));
+      return;
+    }
+    try {
+      if (kind == 'messagePhoto') {
+        await Gal.putImage(path);
+      } else {
+        await Gal.putVideo(path);
+      }
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('小芯褏褉邪薪械薪芯 胁 谐邪谢械褉械褞')));
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('袧械 褍写邪谢芯褋褜 褋芯褏褉邪薪懈褌褜: $e')));
+    }
   }
 
   static void showForwardSheet({
@@ -188,7 +226,7 @@ class MessageActionsOverlay {
                 const Padding(
                   padding: EdgeInsets.all(14),
                   child: Text(
-                    'Переслать сообщение в...',
+                    '袩械褉械褋谢邪褌褜 褋芯芯斜褖械薪懈械 胁...',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF00F5D4)),
                   ),
                 ),
@@ -197,7 +235,7 @@ class MessageActionsOverlay {
                     backgroundColor: Color(0xFF00F5D4),
                     child: Icon(Icons.bookmark, color: Colors.black),
                   ),
-                  title: const Text('Избранное', style: TextStyle(fontWeight: FontWeight.bold)),
+                  title: const Text('袠蟹斜褉邪薪薪芯械', style: TextStyle(fontWeight: FontWeight.bold)),
                   onTap: () async {
                     Navigator.pop(ctx);
                     final saved = await tgService.openSavedMessages();
@@ -205,7 +243,7 @@ class MessageActionsOverlay {
                       tgService.forwardMessages(saved['id'] as int, fromChatId, [messageId]);
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Переслано в Избранное')),
+                          const SnackBar(content: Text('袩械褉械褋谢邪薪芯 胁 袠蟹斜褉邪薪薪芯械')),
                         );
                       }
                     }
@@ -219,7 +257,7 @@ class MessageActionsOverlay {
                     itemBuilder: (_, i) {
                       final chat = tgService.chats[i];
                       final int targetId = chat['id'] as int;
-                      final String title = chat['title']?.toString() ?? 'Чат';
+                      final String title = chat['title']?.toString() ?? '效邪褌';
                       final avatar = tgService.getFilePath(chat['photo']?['small'] as Map<String, dynamic>?);
                       return ListTile(
                         leading: CircleAvatar(
@@ -235,7 +273,7 @@ class MessageActionsOverlay {
                         tgService.forwardMessages(targetId, fromChatId, [messageId]);
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Переслано в «$title»')),
+                            SnackBar(content: Text('袩械褉械褋谢邪薪芯 胁 芦$title禄')),
                           );
                         }
                       },
