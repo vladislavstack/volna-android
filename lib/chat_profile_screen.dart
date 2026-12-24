@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'main.dart';
 import 'theme_manager.dart';
+import 'call_screen.dart';
 import 'chat_menus.dart';
 import 'chat_screen.dart';
 import 'chat_settings_screen.dart';
@@ -61,6 +62,13 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     tgService.requestChatMedia(widget.chatId);
     if (_typeName == 'chatTypeSupergroup') tgService.requestSupergroupFull(widget.chatId);
     if (_isPrivate) tgService.requestUserFullInfo(((_chat?['type']?['user_id'] ?? 0) as int));
+  }
+
+  void _openCall(bool video) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => CallScreen(chatId: widget.chatId, title: widget.chatTitle, avatarPath: widget.avatarPath, isVideo: video)),
+    );
   }
 
   void _soon(String text) {
@@ -202,14 +210,14 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         _headerButton(VolnaThemeManager.instance.current, _muted ? Icons.notifications_off : Icons.notifications_active,
             'Звук', _toggleMute),
         _headerButton(VolnaThemeManager.instance.current, Icons.call, 'Звонок',
-            () => _soon('Звонки Volna скоро откроются')),
+            () => _openCall(false)),
         _headerButton(VolnaThemeManager.instance.current, Icons.videocam_outlined, 'Видео',
-            () => _soon('Видеозвонки Volna скоро откроются')),
+            () => _openCall(true)),
       ];
     }
     return [
       _headerButton(VolnaThemeManager.instance.current, Icons.call, 'Звонок',
-          () => _soon('Звонки Volna скоро откроются')),
+          () => _openCall(false)),
       _headerButton(VolnaThemeManager.instance.current, _muted ? Icons.notifications_off : Icons.notifications_active,
           'Звук', _toggleMute),
       _headerButton(VolnaThemeManager.instance.current, Icons.search, 'Поиск',
