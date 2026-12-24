@@ -316,6 +316,116 @@ class ChatsTab extends StatelessWidget {
     return '📎 Вложение';
   }
 
+  // Предварительный просмотр чата по долгому нажатию на аватар.
+  // История подтягивается через getChatHistory — сообщения НЕ отмечаются прочитанными.
+  Future<void> _showChatPreview(int chatId, String title, String? avatar) async {
+    final List<Map<String, dynamic>> msgs = await tgService
+        .fetchHistoryPreview(chatId, 14)
+        .timeout(const Duration(seconds: 6), onTimeout: () => <Map<String, dynamic>>[]);
+    if (!mounted) return;
+    final theme = VolnaThemeManager.instance.current;
+    final bool isDark = theme.isDark;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) {
+        return Container(
+          height: MediaQuery.of(context).height * 0.8,
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF0F1520) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                decoration: BoxDecoration(
+                  color: theme.primary.withValues(alpha: 0.12),
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: theme.primary.withValues(alpha: 0.2),
+                      backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
+                      child: avatar == null
+                          ? Text(title.isNotEmpty ? title[0].toUpperCase() : '?', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold))
+                          : null,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold))),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Text(
+                  'Предпросмотр: сообщения не читаются',
+                  style: TextStyle(color: isDark ? Colors.white38 : Colors.black38, fontSize: 11.5),
+                ),
+              ),
+              Expanded(
+                child: msgs.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Последние сообщения ещё не загружены',
+                          style: TextStyle(color: isDark ? Colors.white38 : Colors.black38),
+                        ),
+                      )
+                    : ListView.builder(
+                        reverse: true,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        itemCount: msgs.length,
+                        itemBuilder: (_, i) {
+                          final m = msgs[i];
+                          final bool isOut = m['is_outgoing'] == true;
+                          final text = _previewText(m);
+                          return Align(
+                            alignment: isOut ? Alignment.centerRight : Alignment.centerLeft,
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(vertical: 3),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
+                              decoration: BoxDecoration(
+                                color: isOut ? theme.primary.withValues(alpha: 0.85) : (isDark ? const Color(0xFF1A2130) : const Color(0xFFF1F3F6)),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Text(
+                                text,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: isOut ? Colors.black87 : (isDark ? Colors.white : Colors.black87),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+              SizedBox(height: MediaQuery.of(context).padding.bottom + 8),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _previewText(Map<String, dynamic> m) {
+    final c = m['content'] as Map<String, dynamic>?;
+    final t = c?['text']?['text']?.toString();
+    if (t != null && t.isNotEmpty) return t;
+    final cap = c?['caption']?['text']?.toString();
+    if (cap != null && cap.isNotEmpty) return cap;
+    final kind = c?['@type']?.toString() ?? '';
+    if (kind == 'messageSticker') return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
+    if (kind == 'messagePhoto') return '🖼 Фотография';
+    if (kind == 'messageVoiceNote') return '🎤 Голосовое сообщение';
+    if (kind == 'messageVideoNote') return '⭕ Видеосообщение';
+    return '📎 Вложение';
+  }
+
   bool _isPeerOnline(Map<String, dynamic> chat) {
     final type = chat['type'] as Map<String, dynamic>?;
     if (type?['@type'] != 'chatTypePrivate') return false;
@@ -430,7 +540,9 @@ class ChatsTab extends StatelessWidget {
                           leading: Stack(
                             alignment: Alignment.bottomRight,
                             children: [
-                              CircleAvatar(
+                              GestureDetector(
+                                onLongPress: () => _showChatPreview(chatId, title, avatar),
+                                child: CircleAvatar(
                                 radius: 26,
                                 backgroundColor: theme.secondary.withValues(alpha: 0.25),
                                 backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
@@ -440,6 +552,7 @@ class ChatsTab extends StatelessWidget {
                                         style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 20),
                                       )
                                     : null,
+                              ),
                               ),
                               if (online)
                                 Container(
