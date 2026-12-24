@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'main.dart';
 import 'theme_manager.dart';
@@ -67,7 +68,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   void _openCall(bool video) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => CallScreen(chatId: widget.chatId, title: widget.chatTitle, avatarPath: widget.avatarPath, isVideo: video)),
+      CupertinoPageRoute(builder: (_) => CallScreen(chatId: widget.chatId, title: widget.chatTitle, avatarPath: widget.avatarPath, isVideo: video)),
     );
   }
 
@@ -94,7 +95,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final avatar = tgService.getFilePath(chat?['photo']?['small'] as Map<String, dynamic>?);
     Navigator.push(
       context,
-      MaterialPageRoute(
+      CupertinoPageRoute(
         builder: (_) => ChatScreen(chatId: lid, chatTitle: chat?['title']?.toString() ?? 'Обсуждение', avatarPath: avatar),
       ),
     );
@@ -103,7 +104,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   void _openMembers(bool adminOnly) {
     Navigator.push(
       context,
-      MaterialPageRoute(
+      CupertinoPageRoute(
         builder: (_) => MemberListScreen(
           chatId: widget.chatId,
           adminOnly: adminOnly,
@@ -122,7 +123,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     }
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => ChannelSettingsScreen(chatId: widget.chatId)),
+      CupertinoPageRoute(builder: (_) => ChannelSettingsScreen(chatId: widget.chatId)),
     );
   }
 
@@ -133,7 +134,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       chatId: widget.chatId,
       chatTitle: widget.chatTitle,
       onSearchTap: () => _soon('Поиск доступен в самом чате: откройте его и нажмите лупу'),
-      onWallpaperTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatSettingsScreen())),
+      onWallpaperTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => ChatSettingsScreen())),
     );
   }
 
@@ -538,7 +539,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
           final path = sizes.isNotEmpty ? tgService.getFilePath(sizes.last['photo'] as Map<String, dynamic>?) : null;
           return GestureDetector(
             onTap: path != null
-                ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileImageViewer(imagePath: path)))
+                ? () => Navigator.push(context, CupertinoPageRoute(builder: (_) => ProfileImageViewer(imagePath: path)))
                 : null,
             child: path != null
                 ? Image.file(File(path), fit: BoxFit.cover)
@@ -571,19 +572,23 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         final theme = VolnaThemeManager.instance.current;
         return Scaffold(
           backgroundColor: theme.scaffoldBg,
-          body: Column(
-            children: [
-              _buildHeader(theme),
-              Expanded(
-                child: Column(
-                  children: [
-                    _buildTabBar(theme),
-                    _buildInfoCard(theme),
-                    Expanded(child: _tab == 'files' ? _buildFilesList(theme) : _buildMediaGrid(theme)),
-                  ],
-                ),
+          body: NestedScrollView(
+            headerSliverBuilder: (_, __) => [
+              SliverAppBar(
+                pinned: true,
+                expandedHeight: 330,
+                backgroundColor: theme.scaffoldBg,
+                automaticallyImplyLeading: false,
+                flexibleSpace: FlexibleSpaceBar(background: _buildHeader(theme)),
               ),
             ],
+            body: Column(
+              children: [
+                _buildTabBar(theme),
+                _buildInfoCard(theme),
+                Expanded(child: _tab == 'files' ? _buildFilesList(theme) : _buildMediaGrid(theme)),
+              ],
+            ),
           ),
         );
       },
