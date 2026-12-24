@@ -93,12 +93,6 @@ class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (_showSplash) {
-      return VolnaSplash(onDone: () => setState(() => _showSplash = false));
-    }
-    if (_locked) {
-      return AppLockGate(onUnlocked: () => setState(() => _locked = false));
-    }
     return ListenableBuilder(
       listenable: VolnaThemeManager.instance,
       builder: (_, __) => DynamicColorBuilder(
@@ -107,12 +101,17 @@ class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
           debugShowCheckedModeBanner: false,
           theme: VolnaThemeManager.instance.buildThemeData(
               lightDynamic: lightDynamic, darkDynamic: darkDynamic),
-          home: ListenableBuilder(
-            listenable: tgService,
-            builder: (_, __) => tgService.authState == 'ready'
-                ? const MainNavigationScreen()
-                : VolnaAuthFlow(tgService: tgService),
-          ),
+          home: _showSplash
+              ? VolnaSplash(onDone: () => setState(() => _showSplash = false))
+              : (_locked
+                  ? AppLockGate(
+                      onUnlocked: () => setState(() => _locked = false))
+                  : ListenableBuilder(
+                      listenable: tgService,
+                      builder: (_, __) => tgService.authState == 'ready'
+                          ? const MainNavigationScreen()
+                          : VolnaAuthFlow(tgService: tgService),
+                    )),
         ),
       ),
     );
