@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -53,6 +54,8 @@ class _ChatScreenState extends State<ChatScreen> {
     '', 'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
     'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
   ];
+  Color _accent = const Color(0xFF00F5D4);
+
   @override
   void initState() {
     super.initState();
@@ -61,6 +64,16 @@ class _ChatScreenState extends State<ChatScreen> {
     _msgCtrl.addListener(() => setState(() {}));
     _searchCtrl.addListener(() => setState(() {}));
     _searchCtrl.addListener(_onSearchChanged);
+     _loadAccent();
+  }
+
+  Future<void> _loadAccent() async {
+    try {
+      final chat = tgService.chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
+      final path = widget.avatarPath ?? tgService.getFilePath(chat?['photo']?['small'] as Map<String, dynamic>?);
+      final c = await tgService.chatAccentColor(widget.chatId, path, fallback: VolnaThemeManager.instance.current.primary);
+      if (mounted) setState(() => _accent = c);
+    } catch (_) {}
   }
 
   Timer? _srchTimer;
@@ -149,7 +162,7 @@ class _ChatScreenState extends State<ChatScreen> {
     // Открываем редактор фото: поворот, зеркало, яркость/контраст/насыщенность, рисование, текст, эмодзи
     final edited = await Navigator.push<String>(
       context,
-      MaterialPageRoute(builder: (_) => PhotoEditorScreen(imagePath: picked.path)),
+      CupertinoPageRoute(builder: (_) => PhotoEditorScreen(imagePath: picked.path)),
     );
     final path = edited ?? picked.path;
     if (!mounted) return;
@@ -237,7 +250,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (localPath != null)
           GestureDetector(
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FullScreenImageViewer(imagePath: localPath))),
+            onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => FullScreenImageViewer(imagePath: localPath))),
             child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(localPath), width: 220, fit: BoxFit.cover)),
           )
         else
@@ -309,7 +322,7 @@ class _ChatScreenState extends State<ChatScreen> {
               behavior: HitTestBehavior.opaque,
               onTap: () => Navigator.push(
                 context,
-                MaterialPageRoute(
+                CupertinoPageRoute(
                   builder: (_) => ChatProfileScreen(chatId: widget.chatId, chatTitle: widget.chatTitle, avatarPath: widget.avatarPath),
                 ),
               ),
@@ -357,7 +370,7 @@ class _ChatScreenState extends State<ChatScreen> {
             chatId: widget.chatId,
             chatTitle: widget.chatTitle,
             onSearchTap: () => setState(() => _isSearching = true),
-            onWallpaperTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatSettingsScreen())),
+            onWallpaperTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => ChatSettingsScreen())),
           ),
         ),
       ],
@@ -378,7 +391,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final avatar = tgService.getFilePath(chat?['photo']?['small'] as Map<String, dynamic>?);
     Navigator.push(
       context,
-      MaterialPageRoute(
+      CupertinoPageRoute(
         builder: (_) => ChatScreen(chatId: lid, chatTitle: chat?['title']?.toString() ?? 'Обсуждение', avatarPath: avatar),
       ),
     );
@@ -636,7 +649,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
               if (authorName.isNotEmpty && (isChannel || isGroupLike)) ...[
-                Text(authorName, style: TextStyle(color: theme.primary, fontSize: 12.5, fontWeight: FontWeight.bold)),
+                Text(authorName, style: TextStyle(color: _accent, fontSize: 12.5, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 2),
               ],
               _renderMessageBody(m, me),
@@ -647,7 +660,13 @@ class _ChatScreenState extends State<ChatScreen> {
                   runSpacing: 4,
                   children: [
                     for (final r in reactions)
-                      GestureDetector(
+                      TweenAnimationBuilder<double>(
+                        key: ValueKey('react_${id}_${r['type']?['emoji']}'),
+                        tween: Tween(begin: 0.0, end: 1.0),
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.elasticOut,
+                        builder: (_, v, ch) => Transform.scale(scale: 0.4 + 0.6 * v, child: ch ?? const SizedBox.shrink()),
+                        child: GestureDetector(
                         onTap: () => tgService.toggleReaction(
                             widget.chatId, id, (r['type']?['emoji'] ?? '👍').toString(), r['is_chosen'] == true),
                         child: Container(
@@ -668,6 +687,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             ),
                           ),
                         ),
+                      ),
                       ),
                   ],
                 ),
@@ -715,6 +735,34 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
   }
+  // Плавное появление сообщения при первом построении
+  Widget _animateIn(String key, Widget child) {
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('anim_$key'),
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, ch) => Opacity(
+        opacity: v.clamp(0.0, 1.0),
+        child: Transform.translate(offset: Offset(0, 14 * (1 - v)), child: ch ?? const SizedBox.shrink()),
+      ),
+      child: child,
+    );
+  }
+
+  BoxDecoration _chatWallpaper(VolnaThemePreset theme, ChatAppearanceManager cfg) {
+    final colors = [
+      [theme.scaffoldBg, theme.scaffoldBg],
+      [theme.scaffoldBg, theme.primary.withValues(alpha: 0.14)],
+      [theme.scaffoldBg, theme.secondary.withValues(alpha: 0.16)],
+    ];
+    final idx = cfg.wallpaperIndex % 4;
+    if (idx == 3) return BoxDecoration(color: theme.scaffoldBg); // амбиент: рисует AmbientWallpaper
+    return BoxDecoration(
+      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors[idx]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -735,9 +783,15 @@ class _ChatScreenState extends State<ChatScreen> {
                 ? tgService.searchResults
                 : <Map<String, dynamic>>[];
         final Map<String, dynamic>? pin = tgService.pinnedMessages[widget.chatId];
+        final BoxDecoration chatBg = _chatWallpaper(theme, cfg);
         return Scaffold(
           appBar: _buildTopBar(theme, tgService.getChatSubtitle(chat)),
-          body: Column(
+          body: Container(
+            decoration: chatBg,
+            child: Stack(
+              children: [
+                if (cfg.wallpaperIndex % 4 == 3) AmbientWallpaper(theme: theme),
+                Column(
             children: [
               if (_isSearching && _searchCtrl.text.trim().isNotEmpty)
                 Container(
@@ -839,7 +893,10 @@ class _ChatScreenState extends State<ChatScreen> {
                           controller: _scrollCtrl,
                           itemCount: visible.length,
                           itemBuilder: (_, i) {
-                            Widget row = _buildDaySeparatedRow(visible, i);
+                            Widget row = _animateIn(
+                              '${visible[i]['id']}_${visible[i]['is_outgoing'] == true}',
+                              _buildDaySeparatedRow(visible, i),
+                            );
                             // Отметка «прочитано»: аватар собеседника под последним исходящим сообщением
                             if (i == 0 && visible.isNotEmpty) {
                               final first = visible[0];
@@ -922,7 +979,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       )
                     else
                       IconButton(
-                        icon: const Icon(Icons.send),
+                        icon: Icon(Icons.send, color: _accent),
                         onPressed: () {
                           if (_editingMessage != null) {
                             final editKind = (_editingMessage!['content'] as Map<String, dynamic>?)?['@type'];
@@ -966,6 +1023,9 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
             ],
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -982,6 +1042,54 @@ class FullScreenImageViewer extends StatelessWidget {
       backgroundColor: Colors.black,
       appBar: AppBar(backgroundColor: Colors.black),
       body: Center(child: InteractiveViewer(child: Image.file(File(imagePath)))),
+    );
+  }
+}
+
+// ================= Амбиентные (живые) обои чата =================
+
+class AmbientWallpaper extends StatefulWidget {
+  final VolnaThemePreset theme;
+  const AmbientWallpaper({super.key, required this.theme});
+
+  @override
+  State<AmbientWallpaper> createState() => _AmbientWallpaperState();
+}
+
+class _AmbientWallpaperState extends State<AmbientWallpaper> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 14))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.theme;
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, __) => Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  t.scaffoldBg,
+                  t.primary.withValues(alpha: 0.14),
+                  t.secondary.withValues(alpha: 0.12),
+                  t.scaffoldBg,
+                ],
+                stops: const [0, 0.35, 0.7, 1],
+                transform: GradientRotation(6.283 * _c.value),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
