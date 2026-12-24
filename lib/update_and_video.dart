@@ -10,7 +10,7 @@ class VolnaUpdater {
   // ВПИШИТЕ ВАШ ЛОГИН GITHUB И ИМЯ РЕПОЗИТОРИЯ:
   static const String githubOwner = 'vladislavstack';
   static const String githubRepo = 'volna-android';
-  static const String currentVersion = 'v3.113.0';
+  static const String currentVersion = 'v3.101.0';
 
   static Future<void> checkForUpdates(BuildContext context, {bool showNoUpdatesToast = false}) async {
     if (githubOwner.contains('вставьте')) return;
@@ -275,7 +275,7 @@ class LiveVideoCircleRecorderState extends State<LiveVideoCircleRecorder> {
         return;
       }
       if (front) {
-        final fIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
+        final fIdx = _cameras.indexWhere((c) => (c.lensDirection ?? CameraLensDirection.back) == CameraLensDirection.front);
         _camIdx = fIdx >= 0 ? fIdx : 0;
       }
       await _camCtrl?.dispose();
