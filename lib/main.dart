@@ -282,18 +282,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   child: const Icon(Icons.edit),
                 )
               : null,
-          bottomNavigationBar: BottomNavigationBar(
-            type: BottomNavigationBarType.fixed,
-            backgroundColor: theme.surfaceBg,
-            currentIndex: _idx,
-            selectedItemColor: theme.primary,
-            unselectedItemColor: theme.isDark ? Colors.white38 : Colors.black38,
-            onTap: (i) => setState(() => _idx = i),
-            items: const [
-              BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), label: 'Чаты'),
-              BottomNavigationBarItem(icon: Icon(Icons.contacts_outlined), label: 'Контакты'),
-              BottomNavigationBarItem(icon: Icon(Icons.settings_outlined), label: 'Настройки'),
-              BottomNavigationBarItem(icon: Icon(Icons.person_outline), label: 'Профиль'),
+          bottomNavigationBar: NavigationBar(
+            backgroundColor: theme.isDark ? theme.surfaceBg : Colors.white,
+            indicatorColor: theme.primary.withValues(alpha: 0.18),
+            selectedIndex: _idx,
+            onDestinationSelected: (i) => setState(() => _idx = i),
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Чаты'),
+              NavigationDestination(icon: Icon(Icons.contacts_outlined), selectedIcon: Icon(Icons.contacts), label: 'Контакты'),
+              NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Настройки'),
+              NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Профиль'),
             ],
           ),
         );
@@ -604,7 +602,9 @@ class ChatsTab extends StatelessWidget {
                             children: [
                               GestureDetector(
                                 onLongPress: () => _showChatPreview(context, chatId, title, avatar),
-                                child: CircleAvatar(
+                                child: Hero(
+                                  tag: 'avatar_$chatId',
+                                  child: CircleAvatar(
                                 radius: 26,
                                 backgroundColor: theme.secondary.withValues(alpha: 0.25),
                                 backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
@@ -614,6 +614,7 @@ class ChatsTab extends StatelessWidget {
                                         style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 20),
                                       )
                                     : null,
+                              ),
                               ),
                               ),
                               if (online)
