@@ -211,7 +211,8 @@ class _MediaPickerPanelState extends State<MediaPickerPanel> {
 class VoiceMessagePlayer extends StatefulWidget {
   final String? localPath;
   final int duration;
-  const VoiceMessagePlayer({super.key, required this.localPath, required this.duration});
+  final List<int>? waveform;
+  const VoiceMessagePlayer({super.key, required this.localPath, required this.duration, this.waveform});
 
   @override
   State<VoiceMessagePlayer> createState() => _VoiceMessagePlayerState();
@@ -258,12 +259,33 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
           ),
         ),
         const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Голосовое сообщение', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-            Text('$mins:$secs', style: const TextStyle(fontSize: 11.5, color: Color(0xFF00F5D4))),
-          ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if ((widget.waveform ?? []).isNotEmpty)
+                SizedBox(
+                  height: 26,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (int i = 0; i < widget.waveform!.length && i < 40; i++)
+                        Container(
+                          width: 3,
+                          height: ((widget.waveform![i] / 32.0) * 22).clamp(4, 22).toDouble(),
+                          margin: const EdgeInsets.symmetric(horizontal: 1),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF00F5D4),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              Text('Голосовое сообщение', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+              Text('$mins:$secs', style: const TextStyle(fontSize: 11.5, color: Color(0xFF00F5D4))),
+            ],
+          ),
         ),
       ],
     );
