@@ -215,6 +215,13 @@ leading: Icon(theme.isDark ? Icons.wb_sunny_outlined : Icons.nightlight_round, c
 title: Text(theme.isDark ? 'Переключить на дневную тему' : 'Переключить на ночную тему', style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600)),
 onTap: () => tm.setTheme(theme.isDark ? VolnaThemeManager.presets.last : VolnaThemeManager.presets.first),
 ),
+SwitchListTile(
+value: tm.autoDark,
+activeColor: theme.primary,
+title: Text('Авто-тёмная тема (19:00–08:00)', style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600)),
+subtitle: Text('Тема меняется сама: ночью тёмная, днём светлая', style: TextStyle(color: theme.isDark ? Colors.white38 : Colors.black38, fontSize: 11.5)),
+onChanged: (v) => tm.setAutoDark(v),
+),
 ])),
 _card(theme, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
 Padding(
