@@ -55,6 +55,7 @@ class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      VolnaThemeManager.instance.refreshAutoDark();
       tgService.syncNow();
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       tgService.setOnlineStatus(false);
