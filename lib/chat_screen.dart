@@ -13,6 +13,7 @@ import 'chat_menus.dart';
 import 'media_panels.dart';
 import 'update_and_video.dart';
 import 'photo_editor.dart';
+import 'animated_sticker.dart';
 import 'theme_manager.dart';
 import 'chat_settings_screen.dart';
 import 'chat_profile_screen.dart';
@@ -59,6 +60,17 @@ class _ChatScreenState extends State<ChatScreen> {
     tgService.requestSupergroupFull(widget.chatId);
     _msgCtrl.addListener(() => setState(() {}));
     _searchCtrl.addListener(() => setState(() {}));
+    _searchCtrl.addListener(_onSearchChanged);
+  }
+
+  Timer? _srchTimer;
+  void _onSearchChanged() {
+    final String q = _searchCtrl.text.trim();
+    if (q.length < 2) return;
+    _srchTimer?.cancel();
+    _srchTimer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) tgService.searchChatMessages(widget.chatId, q);
+    });
   }
 
   @override
@@ -169,7 +181,9 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
     if (res != null && res['path'] != null) {
-      tgService.sendVideoNoteMessage(widget.chatId, res['path'] as String, (res['dur'] as int?) ?? 0);
+      final int? replyId = _replyingMessage?['id'] as int?;
+      tgService.sendVideoNoteMessage(widget.chatId, res['path'] as String, (res['dur'] as int?) ?? 0, replyToId: replyId);
+      if (mounted) setState(() => _replyingMessage = null);
     }
   }
 
@@ -202,7 +216,8 @@ class _ChatScreenState extends State<ChatScreen> {
       _isVoiceLocked = false;
     });
     if (!discard && outPath != null && durationSec > 0) {
-      tgService.sendVoiceMessage(widget.chatId, outPath, durationSec);
+      tgService.sendVoiceMessage(widget.chatId, outPath, durationSec, replyToId: _replyingMessage?['id'] as int?);
+      if (mounted) setState(() => _replyingMessage = null);
     }
   }
 
@@ -235,11 +250,8 @@ class _ChatScreenState extends State<ChatScreen> {
       final emojiFallback = Text(st?['emoji']?.toString() ?? '😊', style: const TextStyle(fontSize: 52));
       final bool animated = st?['is_animated'] == true || st?['is_video'] == true;
       if (animated) {
-        // Анимированные (.tgs/.webm) показываем статичной миниатюрой — нужен Lottie-модуль для полной анимации
-        final thumbPath = tgService.getFilePath(st?['thumbnail']?['file'] as Map<String, dynamic>?);
-        return thumbPath != null
-            ? Image.file(File(thumbPath), width: 135, height: 135, errorBuilder: (_, __, ___) => emojiFallback)
-            : emojiFallback;
+        final stickerPath = tgService.getFilePath(st?['sticker'] as Map<String, dynamic>?);
+        return AnimatedStickerWidget(path: stickerPath, emoji: st?['emoji']?.toString() ?? '😊');
       }
       final localPath = tgService.getFilePath(st?['sticker'] as Map<String, dynamic>?);
       return localPath != null
@@ -252,7 +264,12 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (kind == 'messageVoiceNote') {
       final localPath = tgService.getFilePath(c?['voice_note']?['voice'] as Map<String, dynamic>?);
-      return VoiceMessagePlayer(localPath: localPath, duration: c?['voice_note']?['duration'] ?? 1);
+      final wave = c?['voice_note']?['waveform'];
+      return VoiceMessagePlayer(
+        localPath: localPath,
+        duration: c?['voice_note']?['duration'] ?? 1,
+        waveform: wave is List ? wave.map((e) => e is int ? e : 12).toList() : null,
+      );
     }
     if (kind == 'messageVideoNote' || kind == 'messageVideo') {
       final fileObj = kind == 'messageVideoNote' ? c?['video_note']?['video'] : c?['video']?['video'];
@@ -325,7 +342,11 @@ class _ChatScreenState extends State<ChatScreen> {
           icon: Icon(_isSearching ? Icons.close : Icons.search),
           onPressed: () => setState(() {
             _isSearching = !_isSearching;
-            if (!_isSearching) _searchCtrl.clear();
+            if (!_isSearching) {
+              _searchCtrl.clear();
+              _srchTimer?.cancel();
+              tgService.clearSearchResults();
+            }
           }),
         ),
         IconButton(
@@ -709,6 +730,10 @@ class _ChatScreenState extends State<ChatScreen> {
             visible = msgs.where((m) => _extractCaptionOrText(m).toLowerCase().contains(q)).toList();
           }
         }
+        final List<Map<String, dynamic>> serverRes =
+            (_isSearching && _searchCtrl.text.trim().length >= 2 && visible.isEmpty)
+                ? tgService.searchResults
+                : <Map<String, dynamic>>[];
         final Map<String, dynamic>? pin = tgService.pinnedMessages[widget.chatId];
         return Scaffold(
           appBar: _buildTopBar(theme, tgService.getChatSubtitle(chat)),
@@ -777,12 +802,73 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
               Expanded(
-                child: ListView.builder(
-                  reverse: true,
-                  controller: _scrollCtrl,
-                  itemCount: visible.length,
-                  itemBuilder: (_, i) => _buildDaySeparatedRow(visible, i),
-                ),
+                child: serverRes.isNotEmpty
+                    ? ListView.builder(
+                        itemCount: serverRes.length,
+                        padding: const EdgeInsets.all(8),
+                        itemBuilder: (_, i) {
+                          final msg = serverRes[i];
+                          final bool isOut = msg['is_outgoing'] == true;
+                          final dt = DateTime.fromMillisecondsSinceEpoch((msg['date'] ?? 0) * 1000);
+                          final String when =
+                              '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                          return ListTile(
+                            leading: Icon(isOut ? Icons.arrow_outward : Icons.arrow_inbound, color: theme.primary, size: 18),
+                            title: Text(_extractCaptionOrText(msg), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
+                            subtitle: Text(when, style: const TextStyle(fontSize: 11)),
+                            onTap: () {
+                              final int targetId = msg['id'] as int;
+                              final int pos = visible.indexWhere((x) => x['id'] == targetId);
+                              if (pos >= 0) {
+                                setState(() => _isSearching = false);
+                                _jumpToReply(targetId, visible);
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Сообщение далеко в истории — прокрутите к нему вручную')));
+                              }
+                            },
+                          );
+                        },
+                      )
+                    : NotificationListener<ScrollEndNotification>(
+                        onNotification: (n) {
+                          if (n.metrics.extentAfter < 300) tgService.loadOlderMessages();
+                          return false;
+                        },
+                        child: ListView.builder(
+                          reverse: true,
+                          controller: _scrollCtrl,
+                          itemCount: visible.length,
+                          itemBuilder: (_, i) {
+                            Widget row = _buildDaySeparatedRow(visible, i);
+                            // Отметка «прочитано»: аватар собеседника под последним исходящим сообщением
+                            if (i == 0 && visible.isNotEmpty) {
+                              final first = visible[0];
+                              final bool isOut = first['is_outgoing'] == true;
+                              final int lastRead = tgService.lastReadOutboxIds[widget.chatId] ?? 0;
+                              if (isOut && (first['id'] as int) <= lastRead) {
+                                final chat = tgService.chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
+                                final String? peerAvatar = tgService.getFilePath(chat?['photo']?['small'] as Map<String, dynamic>?);
+                                row = Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    row,
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 12, top: 1, bottom: 3),
+                                      child: CircleAvatar(
+                                        radius: 8,
+                                        backgroundColor: theme.secondary.withValues(alpha: 0.25),
+                                        backgroundImage: peerAvatar != null ? FileImage(File(peerAvatar)) : null,
+                                        child: peerAvatar == null ? null : null,
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              }
+                            }
+                            return row;
+                          },
+                        ),
+                      ),
               ),
               if (_replyingMessage != null)
                 ListTile(
@@ -839,7 +925,12 @@ class _ChatScreenState extends State<ChatScreen> {
                         icon: const Icon(Icons.send),
                         onPressed: () {
                           if (_editingMessage != null) {
-                            tgService.editTextMessage(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
+                            final editKind = (_editingMessage!['content'] as Map<String, dynamic>?)?['@type'];
+                            if (editKind == 'messagePhoto') {
+                              tgService.editMessageCaption(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
+                            } else {
+                              tgService.editTextMessage(widget.chatId, _editingMessage!['id'] as int, _msgCtrl.text);
+                            }
                             setState(() => _editingMessage = null);
                           } else if (_replyingMessage != null) {
                             tgService.sendReplyMessage(widget.chatId, _msgCtrl.text, _replyingMessage!['id'] as int);
