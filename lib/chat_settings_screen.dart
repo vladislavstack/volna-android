@@ -127,6 +127,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
           [theme.scaffoldBg, theme.surfaceBg],
           [theme.scaffoldBg, theme.primary.withValues(alpha: 0.22)],
           [theme.secondary.withValues(alpha: 0.25), theme.primary.withValues(alpha: 0.22)],
+          [theme.primary.withValues(alpha: 0.18), theme.secondary.withValues(alpha: 0.18)],
         ];
 
         return Scaffold(
@@ -173,8 +174,9 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                 ListTile(
                   leading: Icon(Icons.wallpaper_outlined, color: theme.primary),
                   title: Text('Изменить обои', style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600)),
-                  trailing: Text('${(cfg.wallpaperIndex % 3) + 1}/3', style: TextStyle(color: subColor)),
-                  onTap: () => cfg.update(() => cfg.wallpaperIndex = (cfg.wallpaperIndex + 1) % 3),
+                  trailing: Text('${(cfg.wallpaperIndex % 4) + 1}/4', style: TextStyle(color: subColor)),
+                  subtitle: cfg.wallpaperIndex % 4 == 3 ? const Text('Амбиент — живой градиент', style: TextStyle(fontSize: 11.5)) : null,
+                  onTap: () => cfg.update(() => cfg.wallpaperIndex = (cfg.wallpaperIndex + 1) % 4),
                 ),
                 ListTile(
                   leading: Icon(Icons.color_lens_outlined, color: theme.primary),
@@ -222,6 +224,13 @@ activeColor: theme.primary,
 title: Text('Авто-тёмная тема (19:00–08:00)', style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600)),
 subtitle: Text('Тема меняется сама: ночью тёмная, днём светлая', style: TextStyle(color: theme.isDark ? Colors.white38 : Colors.black38, fontSize: 11.5)),
 onChanged: (v) => tm.setAutoDark(v),
+),
+SwitchListTile(
+value: tm.useDynamic,
+activeColor: theme.primary,
+title: Text('Тема под обои системы (Android 12+)', style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600)),
+subtitle: Text('Интерфейс красится в цвета обоев телефона', style: TextStyle(color: theme.isDark ? Colors.white38 : Colors.black38, fontSize: 11.5)),
+onChanged: (v) => tm.setUseDynamic(v),
 ),
 ])),
 _card(theme, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
