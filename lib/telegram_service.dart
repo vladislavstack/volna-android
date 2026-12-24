@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 import 'dart:io' as io;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:handy_tdlib_next/handy_tdlib_next.dart';
 import 'package:path_provider/path_provider.dart';
 import 'notification_service.dart';
@@ -57,25 +58,31 @@ class TelegramService extends ChangeNotifier {
   final Map<int, Color> _accentCache = {};
 
   /// Акцентный цвет чата: средний цвет аватарки, доведённый до сочного оттенка.
-  Future<Color> chatAccentColor(int chatId, String? avatarPath, {Color fallback = const Color(0xFF00F5D4)}) async {
+  Future<Color> chatAccentColor(int chatId, String? avatarPath,
+      {Color fallback = const Color(0xFF00F5D4)}) async {
     final cached = _accentCache[chatId];
     if (cached != null) return cached;
     Color result = fallback;
     try {
-      if (avatarPath != null && avatarPath.isNotEmpty && File(avatarPath).existsSync()) {
-        final bytes = await File(avatarPath).readAsBytes();
-        final codec = await ui.instantiateImageCodec(bytes, targetWidth: 24, targetHeight: 24);
+      if (avatarPath != null &&
+          avatarPath.isNotEmpty &&
+          io.File(avatarPath).existsSync()) {
+        final bytes = await io.File(avatarPath).readAsBytes();
+        final codec = await ui.instantiateImageCodec(bytes,
+            targetWidth: 24, targetHeight: 24);
         final frame = await codec.getNextFrame();
-        final data = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        final data =
+            await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
         if (data != null && data.lengthInBytes >= 4) {
-          int r = 0, g = 0, b = 0;
+          double rs = 0, gs = 0, bs = 0;
           final int n = data.lengthInBytes ~/ 4;
           for (int i = 0; i < data.lengthInBytes; i += 4) {
-            r += data.getUint8(i);
-            g += data.getUint8(i + 1);
-            b += data.getUint8(i + 2);
+            rs += data.getUint8(i);
+            gs += data.getUint8(i + 1);
+            bs += data.getUint8(i + 2);
           }
-          final c = Color.fromARGB(255, r ~/ n, g ~/ n, b ~/ n);
+          final c = Color.fromARGB(
+              255, (rs / n).round(), (gs / n).round(), (bs / n).round());
           final hsl = HSLColor.fromColor(c);
           if (hsl.saturation >= 0.12) {
             result = hsl.withSaturation(0.65).withLightness(0.58).toColor();
@@ -136,7 +143,8 @@ class TelegramService extends ChangeNotifier {
     try {
       await TdPlugin.initialize();
       _clientId = TdPlugin.instance.tdCreateClientId();
-      TdPlugin.instance.tdExecute(jsonEncode({'@type': 'setLogVerbosityLevel', 'new_verbosity_level': 1}));
+      TdPlugin.instance.tdExecute(jsonEncode(
+          {'@type': 'setLogVerbosityLevel', 'new_verbosity_level': 1}));
 
       _pollingTimer?.cancel();
       _pollingTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
@@ -164,7 +172,8 @@ class TelegramService extends ChangeNotifier {
   }
 
   void _send(Map<String, dynamic> req) {
-    if (_clientId != null) TdPlugin.instance.tdSend(_clientId!, jsonEncode(req));
+    if (_clientId != null)
+      TdPlugin.instance.tdSend(_clientId!, jsonEncode(req));
   }
 
   void setOnlineStatus(bool online) {
@@ -184,7 +193,14 @@ class TelegramService extends ChangeNotifier {
     loadChats(limit: 100);
     if (activeChatId != null) {
       _lastRequestedOldestMsgId = -1;
-      _send({'@type': 'getChatHistory', 'chat_id': activeChatId, 'from_message_id': 0, 'offset': 0, 'limit': 50, 'only_local': false});
+      _send({
+        '@type': 'getChatHistory',
+        'chat_id': activeChatId,
+        'from_message_id': 0,
+        'offset': 0,
+        'limit': 50,
+        'only_local': false
+      });
     }
   }
 
@@ -210,7 +226,9 @@ class TelegramService extends ChangeNotifier {
       return 'был(а) в $hh:$mm';
     }
     final yesterday = now.subtract(const Duration(days: 1));
-    if (dt.year == yesterday.year && dt.month == yesterday.month && dt.day == yesterday.day) {
+    if (dt.year == yesterday.year &&
+        dt.month == yesterday.month &&
+        dt.day == yesterday.day) {
       return 'был(а) вчера в $hh:$mm';
     }
     return 'был(а) ${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')} в $hh:$mm';
@@ -279,7 +297,14 @@ class TelegramService extends ChangeNotifier {
     if (downloadedFiles.containsKey(id)) return downloadedFiles[id];
     if (id > 0 && !_downloadingIds.contains(id)) {
       _downloadingIds.add(id);
-      _send({'@type': 'downloadFile', 'file_id': id, 'priority': 16, 'offset': 0, 'limit': 0, 'synchronous': false});
+      _send({
+        '@type': 'downloadFile',
+        'file_id': id,
+        'priority': 16,
+        'offset': 0,
+        'limit': 0,
+        'synchronous': false
+      });
     }
     return null;
   }
@@ -288,9 +313,12 @@ class TelegramService extends ChangeNotifier {
     chats.sort((a, b) {
       final posA = (a['positions'] as List<dynamic>? ?? []);
       final posB = (b['positions'] as List<dynamic>? ?? []);
-      final orderA = posA.isNotEmpty ? (posA.first['order']?.toString() ?? '0') : '0';
-      final orderB = posB.isNotEmpty ? (posB.first['order']?.toString() ?? '0') : '0';
-      if (orderA.length != orderB.length) return orderB.length.compareTo(orderA.length);
+      final orderA =
+          posA.isNotEmpty ? (posA.first['order']?.toString() ?? '0') : '0';
+      final orderB =
+          posB.isNotEmpty ? (posB.first['order']?.toString() ?? '0') : '0';
+      if (orderA.length != orderB.length)
+        return orderB.length.compareTo(orderA.length);
       return orderB.compareTo(orderA);
     });
   }
@@ -298,9 +326,17 @@ class TelegramService extends ChangeNotifier {
   void selectChatFolder(int folderId) {
     selectedFolderId = folderId;
     if (folderId == 0) {
-      _send({'@type': 'loadChats', 'chat_list': {'@type': 'chatListMain'}, 'limit': 100});
+      _send({
+        '@type': 'loadChats',
+        'chat_list': {'@type': 'chatListMain'},
+        'limit': 100
+      });
     } else {
-      _send({'@type': 'loadChats', 'chat_list': {'@type': 'chatListFolder', 'chat_folder_id': folderId}, 'limit': 100});
+      _send({
+        '@type': 'loadChats',
+        'chat_list': {'@type': 'chatListFolder', 'chat_folder_id': folderId},
+        'limit': 100
+      });
     }
     notifyListeners();
   }
@@ -313,13 +349,16 @@ class TelegramService extends ChangeNotifier {
           p['list']?['@type'] == 'chatListFolder' &&
           p['list']?['chat_folder_id'] == selectedFolderId);
     }).toList();
-  }  Future<void> _handleUpdate(Map<String, dynamic> u) async {
+  }
+
+  Future<void> _handleUpdate(Map<String, dynamic> u) async {
     final type = u['@type'];
     if (type == 'updateConnectionState') {
       final st = u['state']?['@type'];
       if (st == 'connectionStateWaitingForNetwork') {
         connectionStatus = 'waiting_network';
-      } else if (st == 'connectionStateConnecting' || st == 'connectionStateConnectingToProxy') {
+      } else if (st == 'connectionStateConnecting' ||
+          st == 'connectionStateConnectingToProxy') {
         connectionStatus = 'connecting';
       } else if (st == 'connectionStateUpdating') {
         connectionStatus = 'updating';
@@ -346,7 +385,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.128.0',
+          'application_version': '3.117.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -357,7 +396,8 @@ class TelegramService extends ChangeNotifier {
         notifyListeners();
       } else if (stType == 'authorizationStateWaitCode') {
         authState = 'wait_code';
-        codeLength = (st['code_info']?['type']?['length'] as num?)?.toInt() ?? 5;
+        codeLength =
+            (st['code_info']?['type']?['length'] as num?)?.toInt() ?? 5;
         notifyListeners();
       } else if (stType == 'authorizationStateWaitPassword') {
         authState = 'wait_password';
@@ -430,7 +470,11 @@ class TelegramService extends ChangeNotifier {
       for (final f in chatFolders) {
         final int fId = f['id'] ?? 0;
         if (fId != 0) {
-          _send({'@type': 'loadChats', 'chat_list': {'@type': 'chatListFolder', 'chat_folder_id': fId}, 'limit': 50});
+          _send({
+            '@type': 'loadChats',
+            'chat_list': {'@type': 'chatListFolder', 'chat_folder_id': fId},
+            'limit': 50
+          });
         }
       }
       notifyListeners();
@@ -463,16 +507,19 @@ class TelegramService extends ChangeNotifier {
       }
       notifyListeners();
     } else if (type == 'users') {
-      contactUserIds = (u['user_ids'] as List<dynamic>? ?? []).map((e) => e as int).toList();
+      contactUserIds =
+          (u['user_ids'] as List<dynamic>? ?? []).map((e) => e as int).toList();
       for (final id in contactUserIds) {
         _send({'@type': 'getUser', 'user_id': id});
       }
       notifyListeners();
     } else if (type == 'stickerSets') {
-      final List<Map<String, dynamic>> incoming = (u['sets'] as List<dynamic>? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-      final bool isAnimated = u['sticker_type']?['@type'] == 'stickerTypeAnimated';
+      final List<Map<String, dynamic>> incoming =
+          (u['sets'] as List<dynamic>? ?? [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+      final bool isAnimated =
+          u['sticker_type']?['@type'] == 'stickerTypeAnimated';
       final Map<int, Map<String, dynamic>> merged = {};
       for (final st in [...stickerSets, ...incoming]) {
         final bool anim = st['sticker_type']?['@type'] == 'stickerTypeAnimated';
@@ -490,7 +537,9 @@ class TelegramService extends ChangeNotifier {
         notifyListeners();
       }
     } else if (type == 'animations') {
-      savedAnimations = (u['animations'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      savedAnimations = (u['animations'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
       notifyListeners();
     } else if (type == 'updateFile') {
       final file = u['file'] as Map<String, dynamic>?;
@@ -511,13 +560,17 @@ class TelegramService extends ChangeNotifier {
       final chatType = chat['type'] as Map<String, dynamic>?;
       if (chatType?['@type'] == 'chatTypePrivate') {
         final int uId = chatType?['user_id'] ?? 0;
-        if (uId > 0 && !usersCache.containsKey(uId) && !_requestedUsers.contains(uId)) {
+        if (uId > 0 &&
+            !usersCache.containsKey(uId) &&
+            !_requestedUsers.contains(uId)) {
           _requestedUsers.add(uId);
           _send({'@type': 'getUser', 'user_id': uId});
         }
       } else if (chatType?['@type'] == 'chatTypeSupergroup') {
         final int sgId = chatType?['supergroup_id'] ?? 0;
-        if (sgId > 0 && !supergroupsCache.containsKey(sgId) && !_requestedSupergroups.contains(sgId)) {
+        if (sgId > 0 &&
+            !supergroupsCache.containsKey(sgId) &&
+            !_requestedSupergroups.contains(sgId)) {
           _requestedSupergroups.add(sgId);
           _send({'@type': 'getSupergroup', 'supergroup_id': sgId});
         }
@@ -541,7 +594,8 @@ class TelegramService extends ChangeNotifier {
     } else if (type == 'updateChatPosition') {
       final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
       if (idx >= 0 && u['position'] != null) {
-        final existing = List<dynamic>.from(chats[idx]['positions'] as List<dynamic>? ?? []);
+        final existing =
+            List<dynamic>.from(chats[idx]['positions'] as List<dynamic>? ?? []);
         final newPos = u['position'] as Map<String, dynamic>;
         existing.removeWhere((p) =>
             p['list']?['@type'] == newPos['list']?['@type'] &&
@@ -562,7 +616,9 @@ class TelegramService extends ChangeNotifier {
     } else if (type == 'chatMembers') {
       final String extra = u['@extra']?.toString() ?? '';
       final List<Map<String, dynamic>> list =
-          (u['members'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          (u['members'] as List<dynamic>? ?? [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
       int? cId;
       if (extra.startsWith('members_')) cId = int.tryParse(extra.substring(8));
       if (extra.startsWith('admins_')) cId = int.tryParse(extra.substring(7));
@@ -574,7 +630,9 @@ class TelegramService extends ChangeNotifier {
         }
         for (final mm in list) {
           final int uId = (mm['member_id']?['user_id'] ?? 0) as int;
-          if (uId > 0 && !usersCache.containsKey(uId) && !_requestedUsers.contains(uId)) {
+          if (uId > 0 &&
+              !usersCache.containsKey(uId) &&
+              !_requestedUsers.contains(uId)) {
             _requestedUsers.add(uId);
             _send({'@type': 'getUser', 'user_id': uId});
           }
@@ -585,7 +643,9 @@ class TelegramService extends ChangeNotifier {
       final String extra = u['@extra']?.toString() ?? '';
       if (extra.startsWith('sgfull_')) {
         final int cId = int.tryParse(extra.substring(7)) ?? 0;
-        final chat = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == cId, orElse: () => null);
+        final chat = chats
+            .cast<Map<String, dynamic>?>()
+            .firstWhere((c) => c?['id'] == cId, orElse: () => null);
         final int sgId = (chat?['type']?['supergroup_id'] ?? 0) as int;
         if (sgId > 0) {
           final data = Map<String, dynamic>.from(u);
@@ -594,7 +654,8 @@ class TelegramService extends ChangeNotifier {
           notifyListeners();
         }
       }
-    } else if (type == 'chat' && (u['@extra']?.toString() ?? '') == 'selfchat') {
+    } else if (type == 'chat' &&
+        (u['@extra']?.toString() ?? '') == 'selfchat') {
       final int cId = u['id'] ?? 0;
       if (cId > 0) selfChatId = cId;
       final pending = _pendingSaved;
@@ -616,12 +677,18 @@ class TelegramService extends ChangeNotifier {
         }
       }
     } else if (type == 'chat') {
-      _pendingChatCompleter?.complete({'id': u['id'], 'title': u['title'] ?? 'Чат', 'avatar': getFilePath(u['photo']?['small'])});
+      _pendingChatCompleter?.complete({
+        'id': u['id'],
+        'title': u['title'] ?? 'Чат',
+        'avatar': getFilePath(u['photo']?['small'])
+      });
       _pendingChatCompleter = null;
     } else if (type == 'updateChatReadOutbox') {
-      lastReadOutboxIds[u['chat_id'] as int] = u['last_read_outbox_message_id'] as int;
+      lastReadOutboxIds[u['chat_id'] as int] =
+          u['last_read_outbox_message_id'] as int;
       notifyListeners();
-    } else if (type == 'messages' && (u['@extra']?.toString() ?? '').startsWith('docs_')) {
+    } else if (type == 'messages' &&
+        (u['@extra']?.toString() ?? '').startsWith('docs_')) {
       final int cId = int.tryParse((u['@extra'] as String).substring(5)) ?? 0;
       if (cId > 0) {
         chatDocFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
@@ -629,7 +696,8 @@ class TelegramService extends ChangeNotifier {
             .toList();
         notifyListeners();
       }
-    } else if (type == 'messages' && (u['@extra']?.toString() ?? '').startsWith('media_')) {
+    } else if (type == 'messages' &&
+        (u['@extra']?.toString() ?? '').startsWith('media_')) {
       final int cId = int.tryParse((u['@extra'] as String).substring(6)) ?? 0;
       if (cId > 0) {
         chatMediaFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
@@ -637,27 +705,36 @@ class TelegramService extends ChangeNotifier {
             .toList();
         notifyListeners();
       }
-    } else if (type == 'messages' && (u['@extra']?.toString() ?? '') == 'srch') {
-      searchResults = (u['messages'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      notifyListeners();
-    } else if (type == 'messages' && (u['@extra']?.toString() ?? '').startsWith('hist_')) {
-      final List<Map<String, dynamic>> list = (u['messages'] as List<dynamic>? ?? [])
+    } else if (type == 'messages' &&
+        (u['@extra']?.toString() ?? '') == 'srch') {
+      searchResults = (u['messages'] as List<dynamic>? ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+      notifyListeners();
+    } else if (type == 'messages' &&
+        (u['@extra']?.toString() ?? '').startsWith('hist_')) {
+      final List<Map<String, dynamic>> list =
+          (u['messages'] as List<dynamic>? ?? [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
       final w = _historyWaiters.remove((u['@extra'] as String));
       if (w != null && !w.isCompleted) w.complete(list);
     } else if (type == 'messages') {
       final list = (u['messages'] as List<dynamic>? ?? []);
       for (var m in list) {
         final msg = m as Map<String, dynamic>;
-        if (msg['chat_id'] == activeChatId && !activeChatMessages.any((x) => x['id'] == msg['id'])) {
+        if (msg['chat_id'] == activeChatId &&
+            !activeChatMessages.any((x) => x['id'] == msg['id'])) {
           activeChatMessages.add(msg);
         }
       }
-      activeChatMessages.sort((a, b) => (b['id'] as int).compareTo(a['id'] as int));
+      activeChatMessages
+          .sort((a, b) => (b['id'] as int).compareTo(a['id'] as int));
       notifyListeners();
 
-      if (activeChatId != null && list.isNotEmpty && activeChatMessages.length < 40) {
+      if (activeChatId != null &&
+          list.isNotEmpty &&
+          activeChatMessages.length < 40) {
         final int oldestId = activeChatMessages.last['id'] as int;
         if (oldestId > 0 && oldestId != _lastRequestedOldestMsgId) {
           _lastRequestedOldestMsgId = oldestId;
@@ -677,13 +754,17 @@ class TelegramService extends ChangeNotifier {
       if (cId == activeChatId) {
         if (!activeChatMessages.any((x) => x['id'] == msg['id'])) {
           activeChatMessages.insert(0, msg);
-          activeChatMessages.sort((a, b) => (b['id'] as int).compareTo(a['id'] as int));
+          activeChatMessages
+              .sort((a, b) => (b['id'] as int).compareTo(a['id'] as int));
           notifyListeners();
         }
       } else if (msg['is_outgoing'] != true) {
-        final chatObj = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == cId, orElse: () => null);
+        final chatObj = chats
+            .cast<Map<String, dynamic>?>()
+            .firstWhere((c) => c?['id'] == cId, orElse: () => null);
         final title = chatObj?['title']?.toString() ?? 'Новое сообщение';
-        final avatar = getFilePath(chatObj?['photo']?['small'] as Map<String, dynamic>?);
+        final avatar =
+            getFilePath(chatObj?['photo']?['small'] as Map<String, dynamic>?);
         final c = msg['content'] as Map<String, dynamic>?;
         final cType = c?['@type']?.toString() ?? '';
         final text = cType == 'messageText'
@@ -692,7 +773,9 @@ class TelegramService extends ChangeNotifier {
                 ? 'Фотография'
                 : (cType == 'messageVoiceNote'
                     ? 'Голосовое сообщение'
-                    : ((cType == 'messageVideoNote' || cType == 'messageVideo') ? 'Видеосообщение' : 'Вложение')));
+                    : ((cType == 'messageVideoNote' || cType == 'messageVideo')
+                        ? 'Видеосообщение'
+                        : 'Вложение')));
         NotificationService.showNewMessageNotification(
           chatId: cId,
           messageId: msg['id'] as int,
@@ -702,17 +785,20 @@ class TelegramService extends ChangeNotifier {
         );
       }
     } else if (type == 'updateMessageSendSucceeded') {
-      final idx = activeChatMessages.indexWhere((m) => m['id'] == u['old_message_id']);
+      final idx =
+          activeChatMessages.indexWhere((m) => m['id'] == u['old_message_id']);
       if (idx >= 0) {
         activeChatMessages[idx] = u['message'] as Map<String, dynamic>;
         notifyListeners();
       }
     } else if (type == 'updateMessageContent') {
       if (u['chat_id'] == activeChatId) {
-        final idx = activeChatMessages.indexWhere((m) => m['id'] == u['message_id']);
+        final idx =
+            activeChatMessages.indexWhere((m) => m['id'] == u['message_id']);
         if (idx >= 0) {
           activeChatMessages[idx]['content'] = u['new_content'];
-          activeChatMessages[idx]['edit_date'] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+          activeChatMessages[idx]['edit_date'] =
+              DateTime.now().millisecondsSinceEpoch ~/ 1000;
           notifyListeners();
         }
       }
@@ -726,13 +812,18 @@ class TelegramService extends ChangeNotifier {
           notifyListeners();
         }
       }
-      final reactions = u['interaction_info']?['reactions']?['reactions'] as List<dynamic>? ?? [];
+      final reactions =
+          u['interaction_info']?['reactions']?['reactions'] as List<dynamic>? ??
+              [];
       if (reactions.isNotEmpty) {
         final lastR = reactions.last as Map<String, dynamic>;
         if (lastR['is_chosen'] != true) {
-          final chatObj = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == cId, orElse: () => null);
+          final chatObj = chats
+              .cast<Map<String, dynamic>?>()
+              .firstWhere((c) => c?['id'] == cId, orElse: () => null);
           final title = chatObj?['title']?.toString() ?? 'Пользователь';
-          final avatar = getFilePath(chatObj?['photo']?['small'] as Map<String, dynamic>?);
+          final avatar =
+              getFilePath(chatObj?['photo']?['small'] as Map<String, dynamic>?);
           final emoji = lastR['type']?['emoji']?.toString() ?? '❤️';
           NotificationService.showReactionNotification(
             chatId: cId,
@@ -746,7 +837,8 @@ class TelegramService extends ChangeNotifier {
       }
     } else if (type == 'updateDeleteMessages') {
       if (u['chat_id'] == activeChatId && u['is_permanent'] == true) {
-        activeChatMessages.removeWhere((m) => (u['message_ids'] as List<dynamic>? ?? []).contains(m['id']));
+        activeChatMessages.removeWhere((m) =>
+            (u['message_ids'] as List<dynamic>? ?? []).contains(m['id']));
         notifyListeners();
       }
     } else if (type == 'updateChatUserTyping') {
@@ -761,7 +853,9 @@ class TelegramService extends ChangeNotifier {
       });
       notifyListeners();
     } else if (type == 'sessions') {
-      activeSessions = (u['sessions'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      activeSessions = (u['sessions'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
       inactiveSessionTtlDays = u['inactive_session_ttl_days'] ?? 365;
       notifyListeners();
     } else if (type == 'accountTtl') {
@@ -769,10 +863,13 @@ class TelegramService extends ChangeNotifier {
       notifyListeners();
     } else if (type == 'userPrivacySettingRules') {
       final rules = u['rules'] as List<dynamic>? ?? [];
-      final firstType = rules.isNotEmpty ? (rules.first['@type']?.toString() ?? '') : '';
+      final firstType =
+          rules.isNotEmpty ? (rules.first['@type']?.toString() ?? '') : '';
       final val = firstType == 'userPrivacySettingRuleAllowAll'
           ? 'Все'
-          : (firstType == 'userPrivacySettingRuleAllowContacts' ? 'Контакты' : 'Никто');
+          : (firstType == 'userPrivacySettingRuleAllowContacts'
+              ? 'Контакты'
+              : 'Никто');
       if (_lastPrivacyKey != null) privacyRules[_lastPrivacyKey!] = val;
       notifyListeners();
     } else if (type == 'error') {
@@ -811,7 +908,10 @@ class TelegramService extends ChangeNotifier {
   void sendPhoneNumber(String phone) {
     errorMessage = null;
     notifyListeners();
-    _send({'@type': 'setAuthenticationPhoneNumber', 'phone_number': phone.trim()});
+    _send({
+      '@type': 'setAuthenticationPhoneNumber',
+      'phone_number': phone.trim()
+    });
   }
 
   void sendEmailCode(String code) {
@@ -854,7 +954,11 @@ class TelegramService extends ChangeNotifier {
     // который раньше висел красной строкой на экране входа.
     if (authState != 'ready') return;
     _loadingMoreChats = true;
-    _send({'@type': 'loadChats', 'chat_list': {'@type': 'chatListMain'}, 'limit': limit});
+    _send({
+      '@type': 'loadChats',
+      'chat_list': {'@type': 'chatListMain'},
+      'limit': limit
+    });
   }
 
   void loadMeAndContacts() {
@@ -862,7 +966,10 @@ class TelegramService extends ChangeNotifier {
     _send({'@type': 'getMe'});
     Future.delayed(const Duration(milliseconds: 250), () {
       _send({'@type': 'getContacts'});
-      _send({'@type': 'getInstalledStickerSets', 'sticker_type': {'@type': 'stickerTypeRegular'}});
+      _send({
+        '@type': 'getInstalledStickerSets',
+        'sticker_type': {'@type': 'stickerTypeRegular'}
+      });
       _send({'@type': 'getSavedAnimations'});
     });
   }
@@ -872,7 +979,9 @@ class TelegramService extends ChangeNotifier {
     _lastRequestedOldestMsgId = -1;
     activeChatMessages = [];
 
-    final chatObj = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == chatId, orElse: () => null);
+    final chatObj = chats
+        .cast<Map<String, dynamic>?>()
+        .firstWhere((c) => c?['id'] == chatId, orElse: () => null);
     final lastMsg = chatObj?['last_message'] as Map<String, dynamic>?;
     if (lastMsg != null) {
       activeChatMessages.add(lastMsg);
@@ -905,21 +1014,44 @@ class TelegramService extends ChangeNotifier {
 
     _send({'@type': 'openChat', 'chat_id': chatId});
     _send({'@type': 'getChatPinnedMessage', 'chat_id': chatId});
-    _send({'@type': 'getChatHistory', 'chat_id': chatId, 'from_message_id': 0, 'offset': 0, 'limit': 50, 'only_local': false});
+    _send({
+      '@type': 'getChatHistory',
+      'chat_id': chatId,
+      'from_message_id': 0,
+      'offset': 0,
+      'limit': 50,
+      'only_local': false
+    });
   }
 
   // История чата для превью (НЕ отмечает сообщения прочитанными)
-  Future<List<Map<String, dynamic>>> fetchHistoryPreview(int chatId, int limit) {
-    final String extra = 'hist_${chatId}_${DateTime.now().millisecondsSinceEpoch}';
-    final Completer<List<Map<String, dynamic>>> c = Completer<List<Map<String, dynamic>>>();
+  Future<List<Map<String, dynamic>>> fetchHistoryPreview(
+      int chatId, int limit) {
+    final String extra =
+        'hist_${chatId}_${DateTime.now().millisecondsSinceEpoch}';
+    final Completer<List<Map<String, dynamic>>> c =
+        Completer<List<Map<String, dynamic>>>();
     _historyWaiters[extra] = c;
-    _send({'@type': 'getChatHistory', 'chat_id': chatId, 'from_message_id': 0, 'offset': 0, 'limit': limit, 'only_local': false, '@extra': extra});
+    _send({
+      '@type': 'getChatHistory',
+      'chat_id': chatId,
+      'from_message_id': 0,
+      'offset': 0,
+      'limit': limit,
+      'only_local': false,
+      '@extra': extra
+    });
     return c.future;
   }
 
   void markChatAsRead(int chatId, int messageId) {
     if (messageId > 0) {
-      _send({'@type': 'viewMessages', 'chat_id': chatId, 'message_ids': [messageId], 'force_read': true});
+      _send({
+        '@type': 'viewMessages',
+        'chat_id': chatId,
+        'message_ids': [messageId],
+        'force_read': true
+      });
     }
   }
 
@@ -945,7 +1077,8 @@ class TelegramService extends ChangeNotifier {
       if (await f.exists()) {
         final list = jsonDecode(await f.readAsString()) as List<dynamic>;
         _offlineQueue.clear();
-        _offlineQueue.addAll(list.map((e) => Map<String, dynamic>.from(e as Map)));
+        _offlineQueue
+            .addAll(list.map((e) => Map<String, dynamic>.from(e as Map)));
       }
     } catch (_) {}
   }
@@ -984,7 +1117,12 @@ class TelegramService extends ChangeNotifier {
           'text': {'@type': 'formattedText', 'text': text.trim()},
         },
       };
-      _offlineQueue.add({'temp_id': tempId, 'chat_id': chatId, 'text': text.trim(), 'date': nowSec});
+      _offlineQueue.add({
+        'temp_id': tempId,
+        'chat_id': chatId,
+        'text': text.trim(),
+        'date': nowSec
+      });
       _saveOfflineQueue();
       if (chatId == activeChatId) {
         activeChatMessages.insert(0, offlineMsg);
@@ -995,7 +1133,10 @@ class TelegramService extends ChangeNotifier {
     _send({
       '@type': 'sendMessage',
       'chat_id': chatId,
-      'input_message_content': {'@type': 'inputMessageText', 'text': {'@type': 'formattedText', 'text': text.trim()}},
+      'input_message_content': {
+        '@type': 'inputMessageText',
+        'text': {'@type': 'formattedText', 'text': text.trim()}
+      },
     });
   }
 
@@ -1004,8 +1145,14 @@ class TelegramService extends ChangeNotifier {
     _send({
       '@type': 'sendMessage',
       'chat_id': chatId,
-      'reply_to': {'@type': 'inputMessageReplyToMessage', 'message_id': replyId},
-      'input_message_content': {'@type': 'inputMessageText', 'text': {'@type': 'formattedText', 'text': text.trim()}},
+      'reply_to': {
+        '@type': 'inputMessageReplyToMessage',
+        'message_id': replyId
+      },
+      'input_message_content': {
+        '@type': 'inputMessageText',
+        'text': {'@type': 'formattedText', 'text': text.trim()}
+      },
     });
   }
 
@@ -1015,18 +1162,32 @@ class TelegramService extends ChangeNotifier {
       '@type': 'editMessageText',
       'chat_id': chatId,
       'message_id': msgId,
-      'input_message_content': {'@type': 'inputMessageText', 'text': {'@type': 'formattedText', 'text': text.trim()}},
+      'input_message_content': {
+        '@type': 'inputMessageText',
+        'text': {'@type': 'formattedText', 'text': text.trim()}
+      },
     });
   }
 
   void deleteMessages(int chatId, List<int> ids, {bool revoke = true}) {
-    _send({'@type': 'deleteMessages', 'chat_id': chatId, 'message_ids': ids, 'revoke': revoke});
+    _send({
+      '@type': 'deleteMessages',
+      'chat_id': chatId,
+      'message_ids': ids,
+      'revoke': revoke
+    });
     activeChatMessages.removeWhere((m) => ids.contains(m['id']));
     notifyListeners();
   }
 
   void pinMessage(int chatId, int msgId) {
-    _send({'@type': 'pinChatMessage', 'chat_id': chatId, 'message_id': msgId, 'disable_notification': false, 'only_for_self': false});
+    _send({
+      '@type': 'pinChatMessage',
+      'chat_id': chatId,
+      'message_id': msgId,
+      'disable_notification': false,
+      'only_for_self': false
+    });
     final idx = activeChatMessages.indexWhere((m) => m['id'] == msgId);
     if (idx >= 0) {
       pinnedMessages[chatId] = activeChatMessages[idx];
@@ -1035,19 +1196,28 @@ class TelegramService extends ChangeNotifier {
   }
 
   void unpinMessage(int chatId, int msgId) {
-    _send({'@type': 'unpinChatMessage', 'chat_id': chatId, 'message_id': msgId});
+    _send(
+        {'@type': 'unpinChatMessage', 'chat_id': chatId, 'message_id': msgId});
     pinnedMessages[chatId] = null;
     notifyListeners();
   }
 
-  void forwardMessages(int toChatId, int fromChatId, List<int> ids) =>
-      _send({'@type': 'forwardMessages', 'chat_id': toChatId, 'from_chat_id': fromChatId, 'message_ids': ids, 'send_copy': false, 'remove_caption': false});
+  void forwardMessages(int toChatId, int fromChatId, List<int> ids) => _send({
+        '@type': 'forwardMessages',
+        'chat_id': toChatId,
+        'from_chat_id': fromChatId,
+        'message_ids': ids,
+        'send_copy': false,
+        'remove_caption': false
+      });
 
   List<dynamic> getReactionsForMessage(Map<String, dynamic> msg) {
     final key = '${msg['chat_id'] ?? 0}_${msg['id'] ?? 0}';
-    final srv = msg['interaction_info']?['reactions']?['reactions'] as List<dynamic>?;
+    final srv =
+        msg['interaction_info']?['reactions']?['reactions'] as List<dynamic>?;
     if (srv != null && srv.isNotEmpty) {
-      persistentReactions[key] = srv.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      persistentReactions[key] =
+          srv.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       return srv;
     }
     return persistentReactions[key] ?? [];
@@ -1057,7 +1227,9 @@ class TelegramService extends ChangeNotifier {
     final key = '${chatId}_$messageId';
     final msgIdx = activeChatMessages.indexWhere((m) => m['id'] == messageId);
     final list = msgIdx >= 0
-        ? getReactionsForMessage(activeChatMessages[msgIdx]).map((e) => Map<String, dynamic>.from(e as Map)).toList()
+        ? getReactionsForMessage(activeChatMessages[msgIdx])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList()
         : List<Map<String, dynamic>>.from(persistentReactions[key] ?? []);
     final rIdx = list.indexWhere((r) => r['type']?['emoji'] == emoji);
     if (isChosen) {
@@ -1102,7 +1274,12 @@ class TelegramService extends ChangeNotifier {
   }
 
   void clearChatHistory(int chatId, {bool revoke = false}) {
-    _send({'@type': 'deleteChatHistory', 'chat_id': chatId, 'remove_from_chat_list': false, 'revoke': revoke});
+    _send({
+      '@type': 'deleteChatHistory',
+      'chat_id': chatId,
+      'remove_from_chat_list': false,
+      'revoke': revoke
+    });
     if (activeChatId == chatId) {
       activeChatMessages.clear();
       notifyListeners();
@@ -1110,13 +1287,21 @@ class TelegramService extends ChangeNotifier {
   }
 
   void deleteChat(int chatId) {
-    _send({'@type': 'deleteChatHistory', 'chat_id': chatId, 'remove_from_chat_list': true, 'revoke': false});
+    _send({
+      '@type': 'deleteChatHistory',
+      'chat_id': chatId,
+      'remove_from_chat_list': true,
+      'revoke': false
+    });
     chats.removeWhere((c) => c['id'] == chatId);
     notifyListeners();
   }
 
-  void setChatAutoDelete(int chatId, int ttl) =>
-      _send({'@type': 'setChatMessageAutoDeleteTime', 'chat_id': chatId, 'message_auto_delete_time': ttl});
+  void setChatAutoDelete(int chatId, int ttl) => _send({
+        '@type': 'setChatMessageAutoDeleteTime',
+        'chat_id': chatId,
+        'message_auto_delete_time': ttl
+      });
 
   void toggleChatMute(int chatId, bool mute) => _send({
         '@type': 'setChatNotificationSettings',
@@ -1175,20 +1360,32 @@ class TelegramService extends ChangeNotifier {
   }
 
   void requestSupergroupFull(int chatId) {
-    final chat = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == chatId, orElse: () => null);
+    final chat = chats
+        .cast<Map<String, dynamic>?>()
+        .firstWhere((c) => c?['id'] == chatId, orElse: () => null);
     final int sgId = (chat?['type']?['supergroup_id'] ?? 0) as int;
     if (sgId <= 0 || supergroupFullCache.containsKey(sgId)) return;
-    _send({'@type': 'getSupergroupFullInfo', 'supergroup_id': sgId, '@extra': 'sgfull_$chatId'});
+    _send({
+      '@type': 'getSupergroupFullInfo',
+      'supergroup_id': sgId,
+      '@extra': 'sgfull_$chatId'
+    });
   }
 
   void requestUserFullInfo(int userId) {
     if (userId <= 0 || userFullCache.containsKey(userId)) return;
-    _send({'@type': 'getUserFullInfo', 'user_id': userId, '@extra': 'userfull_$userId'});
+    _send({
+      '@type': 'getUserFullInfo',
+      'user_id': userId,
+      '@extra': 'userfull_$userId'
+    });
   }
 
   /// Возвращает chat_id связанного чата обсуждения (для каналов) или null.
   int? getLinkedChatId(int chatId) {
-    final chat = chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == chatId, orElse: () => null);
+    final chat = chats
+        .cast<Map<String, dynamic>?>()
+        .firstWhere((c) => c?['id'] == chatId, orElse: () => null);
     final int sgId = (chat?['type']?['supergroup_id'] ?? 0) as int;
     final int? linked = supergroupFullCache[sgId]?['linked_chat_id'] as int?;
     if (linked == null || linked == 0) return null;
@@ -1217,7 +1414,12 @@ class TelegramService extends ChangeNotifier {
 
   void setBirthdate(int day, int month, int year) => _send({
         '@type': 'setBirthdate',
-        'birthdate': {'@type': 'birthdate', 'day': day, 'month': month, 'year': year},
+        'birthdate': {
+          '@type': 'birthdate',
+          'day': day,
+          'month': month,
+          'year': year
+        },
       });
 
   void setPersonalChannel(int chatId) => _send({
@@ -1226,10 +1428,14 @@ class TelegramService extends ChangeNotifier {
       });
 
   void updateBio(String bio) => _send({'@type': 'setBio', 'bio': bio.trim()});
-  void updateUsername(String u) => _send({'@type': 'setUsername', 'username': u.replaceAll('@', '').trim()});
+  void updateUsername(String u) =>
+      _send({'@type': 'setUsername', 'username': u.replaceAll('@', '').trim()});
   void setProfilePhoto(String path) => _send({
         '@type': 'setProfilePhoto',
-        'photo': {'@type': 'inputChatPhotoStatic', 'photo': {'@type': 'inputFileLocal', 'path': path}},
+        'photo': {
+          '@type': 'inputChatPhotoStatic',
+          'photo': {'@type': 'inputFileLocal', 'path': path}
+        },
       });
 
   void loadActiveSessions() => _send({'@type': 'getActiveSessions'});
@@ -1248,7 +1454,8 @@ class TelegramService extends ChangeNotifier {
 
   void setInactiveSessionTtl(int days) {
     inactiveSessionTtlDays = days;
-    _send({'@type': 'setInactiveSessionTtl', 'inactive_session_ttl_days': days});
+    _send(
+        {'@type': 'setInactiveSessionTtl', 'inactive_session_ttl_days': days});
     notifyListeners();
   }
 
@@ -1265,7 +1472,10 @@ class TelegramService extends ChangeNotifier {
       'userPrivacySettingShowBio',
     ]) {
       _lastPrivacyKey = k;
-      _send({'@type': 'getUserPrivacySettingRules', 'setting': {'@type': k}});
+      _send({
+        '@type': 'getUserPrivacySettingRules',
+        'setting': {'@type': k}
+      });
     }
   }
 
@@ -1273,7 +1483,9 @@ class TelegramService extends ChangeNotifier {
     privacyRules[settingType] = mode;
     final ruleType = mode == 'Все'
         ? 'userPrivacySettingRuleAllowAll'
-        : (mode == 'Контакты' ? 'userPrivacySettingRuleAllowContacts' : 'userPrivacySettingRuleRestrictAll');
+        : (mode == 'Контакты'
+            ? 'userPrivacySettingRuleAllowContacts'
+            : 'userPrivacySettingRuleRestrictAll');
     _send({
       '@type': 'setUserPrivacySettingRules',
       'setting': {'@type': settingType},
@@ -1289,11 +1501,18 @@ class TelegramService extends ChangeNotifier {
 
   void setAccountTtl(int days) {
     accountTtlDays = days;
-    _send({'@type': 'setAccountTtl', 'ttl': {'@type': 'accountTtl', 'days': days}});
+    _send({
+      '@type': 'setAccountTtl',
+      'ttl': {'@type': 'accountTtl', 'days': days}
+    });
     notifyListeners();
   }
 
-  void createNewChatFolder(String title, List<int> includedChatIds, {bool contacts = false, bool groups = false, bool channels = false, bool bots = false}) {
+  void createNewChatFolder(String title, List<int> includedChatIds,
+      {bool contacts = false,
+      bool groups = false,
+      bool channels = false,
+      bool bots = false}) {
     _send({
       '@type': 'createChatFolder',
       'folder': {
@@ -1315,14 +1534,22 @@ class TelegramService extends ChangeNotifier {
   }
 
   void deleteChatFolderById(int folderId) {
-    _send({'@type': 'deleteChatFolder', 'chat_folder_id': folderId, 'leave_chat_ids': <int>[]});
+    _send({
+      '@type': 'deleteChatFolder',
+      'chat_folder_id': folderId,
+      'leave_chat_ids': <int>[]
+    });
     chatFolders.removeWhere((f) => f['id'] == folderId);
     if (selectedFolderId == folderId) selectedFolderId = 0;
     notifyListeners();
   }
 
   void reorderFolders(List<int> folderIds) {
-    _send({'@type': 'reorderChatFolders', 'chat_folder_ids': folderIds, 'main_chat_list_position': 0});
+    _send({
+      '@type': 'reorderChatFolders',
+      'chat_folder_ids': folderIds,
+      'main_chat_list_position': 0
+    });
   }
 
   void sendPhotoMessage(int chatId, String path, String cap) => _send({
@@ -1337,8 +1564,14 @@ class TelegramService extends ChangeNotifier {
 
   // Загружаем установленные наборы стикеров (обычные и анимированные) и сохранённые GIF
   void loadStickerSets() {
-    _send({'@type': 'getAllInstalledStickerSets', 'sticker_type': {'@type': 'stickerTypeRegular'}});
-    _send({'@type': 'getAllInstalledStickerSets', 'sticker_type': {'@type': 'stickerTypeAnimated'}});
+    _send({
+      '@type': 'getAllInstalledStickerSets',
+      'sticker_type': {'@type': 'stickerTypeRegular'}
+    });
+    _send({
+      '@type': 'getAllInstalledStickerSets',
+      'sticker_type': {'@type': 'stickerTypeAnimated'}
+    });
     _send({'@type': 'getAllSavedAnimations'});
   }
 
@@ -1351,7 +1584,12 @@ class TelegramService extends ChangeNotifier {
     }
     if (meId > 0) {
       _pendingSaved = {'from': fromChatId, 'mid': messageId};
-      _send({'@type': 'createPrivateChat', 'user_id': meId, 'force': true, '@extra': 'selfchat'});
+      _send({
+        '@type': 'createPrivateChat',
+        'user_id': meId,
+        'force': true,
+        '@extra': 'selfchat'
+      });
       return;
     }
     _send({'@type': 'getMe'});
@@ -1360,7 +1598,13 @@ class TelegramService extends ChangeNotifier {
   // ===== Серверный поиск по всему чату =====
   void searchChatMessages(int chatId, String query) {
     if (query.trim().isEmpty) return;
-    _send({'@type': 'searchChatMessages', 'chat_id': chatId, 'query': query, 'limit': 40, '@extra': 'srch'});
+    _send({
+      '@type': 'searchChatMessages',
+      'chat_id': chatId,
+      'query': query,
+      'limit': 40,
+      '@extra': 'srch'
+    });
   }
 
   void clearSearchResults() {
@@ -1376,7 +1620,12 @@ class TelegramService extends ChangeNotifier {
     } else {
       pinnedChatIds.remove(chatId);
     }
-    _send({'@type': 'toggleChatIsPinned', 'chat_id': chatId, 'is_pinned': pinned, 'chat_list': {'@type': 'chatListMain'}});
+    _send({
+      '@type': 'toggleChatIsPinned',
+      'chat_id': chatId,
+      'is_pinned': pinned,
+      'chat_list': {'@type': 'chatListMain'}
+    });
     notifyListeners();
   }
 
@@ -1401,17 +1650,30 @@ class TelegramService extends ChangeNotifier {
       archivedChatIds.remove(chatId);
     }
     _send(archived
-        ? {'@type': 'addChatToList', 'chat_id': chatId, 'chat_list': {'@type': 'chatListArchive'}}
-        : {'@type': 'removeChatFromList', 'chat_id': chatId, 'chat_list': {'@type': 'chatListArchive'}});
+        ? {
+            '@type': 'addChatToList',
+            'chat_id': chatId,
+            'chat_list': {'@type': 'chatListArchive'}
+          }
+        : {
+            '@type': 'removeChatFromList',
+            'chat_id': chatId,
+            'chat_list': {'@type': 'chatListArchive'}
+          });
     notifyListeners();
   }
 
   // ===== Создание групп и каналов =====
-  void createNewGroup(List<int> userIds, String title) =>
-      _send({'@type': 'createNewBasicGroup', 'user_ids': userIds, 'title': title});
+  void createNewGroup(List<int> userIds, String title) => _send(
+      {'@type': 'createNewBasicGroup', 'user_ids': userIds, 'title': title});
 
-  void createNewChannel(String title, {bool isChannel = true}) =>
-      _send({'@type': 'createNewSupergroup', 'title': title, 'is_channel': isChannel, 'is_megagroup': !isChannel, 'for_import': false});
+  void createNewChannel(String title, {bool isChannel = true}) => _send({
+        '@type': 'createNewSupergroup',
+        'title': title,
+        'is_channel': isChannel,
+        'is_megagroup': !isChannel,
+        'for_import': false
+      });
 
   // ===== Редактирование подписи фото =====
   void editMessageCaption(int chatId, int msgId, String caption) => _send({
@@ -1428,7 +1690,14 @@ class TelegramService extends ChangeNotifier {
     final int oldestId = activeChatMessages.last['id'] as int;
     if (oldestId <= 0 || oldestId == _lastRequestedOldestMsgId) return;
     _lastRequestedOldestMsgId = oldestId;
-    _send({'@type': 'getChatHistory', 'chat_id': chatId, 'from_message_id': oldestId, 'offset': 0, 'limit': 50, 'only_local': false});
+    _send({
+      '@type': 'getChatHistory',
+      'chat_id': chatId,
+      'from_message_id': oldestId,
+      'offset': 0,
+      'limit': 50,
+      'only_local': false
+    });
   }
 
   void sendStickerMessage(int chatId, String remoteId) => _send({
@@ -1451,10 +1720,15 @@ class TelegramService extends ChangeNotifier {
         },
       });
 
-  void sendVoiceMessage(int chatId, String path, int dur, {int? replyToId}) => _send({
+  void sendVoiceMessage(int chatId, String path, int dur, {int? replyToId}) =>
+      _send({
         '@type': 'sendMessage',
         'chat_id': chatId,
-        if (replyToId != null) 'reply_to': {'@type': 'inputMessageReplyToMessage', 'message_id': replyToId},
+        if (replyToId != null)
+          'reply_to': {
+            '@type': 'inputMessageReplyToMessage',
+            'message_id': replyToId
+          },
         'input_message_content': {
           '@type': 'inputMessageVoiceNote',
           'voice_note': {'@type': 'inputFileLocal', 'path': path},
@@ -1462,10 +1736,16 @@ class TelegramService extends ChangeNotifier {
         },
       });
 
-  void sendVideoNoteMessage(int chatId, String path, int dur, {int? replyToId}) => _send({
+  void sendVideoNoteMessage(int chatId, String path, int dur,
+          {int? replyToId}) =>
+      _send({
         '@type': 'sendMessage',
         'chat_id': chatId,
-        if (replyToId != null) 'reply_to': {'@type': 'inputMessageReplyToMessage', 'message_id': replyToId},
+        if (replyToId != null)
+          'reply_to': {
+            '@type': 'inputMessageReplyToMessage',
+            'message_id': replyToId
+          },
         'input_message_content': {
           '@type': 'inputMessageVideo',
           'video': {'@type': 'inputFileLocal', 'path': path},
@@ -1476,74 +1756,84 @@ class TelegramService extends ChangeNotifier {
         },
       });
   void sendDocumentMessage(int chatId, String path, String fileName) => _send({
-  '@type': 'sendMessage',
-  'chat_id': chatId,
-  'input_message_content': {
-    '@type': 'inputMessageDocument',
-    'document': {'@type': 'inputFileLocal', 'path': path},
-    'caption': {'@type': 'formattedText', 'text': ''},
-  },
-});
+        '@type': 'sendMessage',
+        'chat_id': chatId,
+        'input_message_content': {
+          '@type': 'inputMessageDocument',
+          'document': {'@type': 'inputFileLocal', 'path': path},
+          'caption': {'@type': 'formattedText', 'text': ''},
+        },
+      });
 
-void sendAudioMessage(int chatId, String path, String title) => _send({
-  '@type': 'sendMessage',
-  'chat_id': chatId,
-  'input_message_content': {
-    '@type': 'inputMessageAudio',
-    'audio': {'@type': 'inputFileLocal', 'path': path},
-    'caption': {'@type': 'formattedText', 'text': ''},
-  },
-});
+  void sendAudioMessage(int chatId, String path, String title) => _send({
+        '@type': 'sendMessage',
+        'chat_id': chatId,
+        'input_message_content': {
+          '@type': 'inputMessageAudio',
+          'audio': {'@type': 'inputFileLocal', 'path': path},
+          'caption': {'@type': 'formattedText', 'text': ''},
+        },
+      });
 
-void sendLocationMessage(int chatId, double latitude, double longitude) => _send({
-  '@type': 'sendMessage',
-  'chat_id': chatId,
-  'input_message_content': {
-    '@type': 'inputMessageLocation',
-    'location': {'@type': 'location', 'latitude': latitude, 'longitude': longitude},
-  },
-});
+  void sendLocationMessage(int chatId, double latitude, double longitude) =>
+      _send({
+        '@type': 'sendMessage',
+        'chat_id': chatId,
+        'input_message_content': {
+          '@type': 'inputMessageLocation',
+          'location': {
+            '@type': 'location',
+            'latitude': latitude,
+            'longitude': longitude
+          },
+        },
+      });
 
-void sendContactMessage(int chatId, String phone, String firstName, String lastName) => _send({
-  '@type': 'sendMessage',
-  'chat_id': chatId,
-  'input_message_content': {
-    '@type': 'inputMessageContact',
-    'contact': {
-      '@type': 'contact',
-      'phone_number': phone,
-      'first_name': firstName,
-      'last_name': lastName,
-    },
-  },
-});
+  void sendContactMessage(
+          int chatId, String phone, String firstName, String lastName) =>
+      _send({
+        '@type': 'sendMessage',
+        'chat_id': chatId,
+        'input_message_content': {
+          '@type': 'inputMessageContact',
+          'contact': {
+            '@type': 'contact',
+            'phone_number': phone,
+            'first_name': firstName,
+            'last_name': lastName,
+          },
+        },
+      });
 
-void sendPollMessage(int chatId, String question, List<String> options) {
-  if (question.trim().isEmpty || options.isEmpty) return;
-  _send({
-    '@type': 'sendMessage',
-    'chat_id': chatId,
-    'input_message_content': {
-      '@type': 'inputMessagePoll',
-      'question': {'@type': 'formattedText', 'text': question.trim()},
-      'options': [
-        for (final o in options)
-          if (o.trim().isNotEmpty)
-            {'@type': 'pollOption', 'text': {'@type': 'formattedText', 'text': o.trim()}}
-      ],
-      'type': {'@type': 'pollTypeRegular'},
-      'is_anonymous': true,
-    },
-  });
-}
+  void sendPollMessage(int chatId, String question, List<String> options) {
+    if (question.trim().isEmpty || options.isEmpty) return;
+    _send({
+      '@type': 'sendMessage',
+      'chat_id': chatId,
+      'input_message_content': {
+        '@type': 'inputMessagePoll',
+        'question': {'@type': 'formattedText', 'text': question.trim()},
+        'options': [
+          for (final o in options)
+            if (o.trim().isNotEmpty)
+              {
+                '@type': 'pollOption',
+                'text': {'@type': 'formattedText', 'text': o.trim()}
+              }
+        ],
+        'type': {'@type': 'pollTypeRegular'},
+        'is_anonymous': true,
+      },
+    });
+  }
 
-Map<String, dynamic>? getReplyTarget(Map<String, dynamic> msg) {
-    final rId = msg['reply_to']?['message_id'] ?? msg['reply_to_message_id'] ?? 0;
+  Map<String, dynamic>? getReplyTarget(Map<String, dynamic> msg) {
+    final rId =
+        msg['reply_to']?['message_id'] ?? msg['reply_to_message_id'] ?? 0;
     if (rId == 0) return null;
     return activeChatMessages.cast<Map<String, dynamic>?>().firstWhere(
           (m) => m?['id'] == rId,
           orElse: () => null,
         );
   }
-
 }
