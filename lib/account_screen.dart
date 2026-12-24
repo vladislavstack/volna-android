@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'main.dart';
 import 'theme_manager.dart';
 
@@ -25,6 +26,11 @@ class _AccountScreenState extends State<AccountScreen> {
     _lastNameCtrl = TextEditingController(text: u?['last_name']?.toString() ?? '');
     _bioCtrl = TextEditingController();
     _bioCtrl.addListener(() => setState(() {}));
+    final int meId = (tgService.currentUser?['id'] ?? 0) as int;
+    if (meId > 0 && !tgService.userFullCache.containsKey(meId)) {
+      tgService.requestUserFullInfo(meId);
+    }
+    _bioCtrl.text = _plain(tgService.userFullCache[meId]?['bio']);
   }
 
   @override
@@ -33,6 +39,11 @@ class _AccountScreenState extends State<AccountScreen> {
     _lastNameCtrl.dispose();
     _bioCtrl.dispose();
     super.dispose();
+  }
+
+  String _plain(dynamic v) {
+    if (v is Map<String, dynamic>) return (v['text'] ?? '').toString();
+    return (v ?? '').toString();
   }
 
   void _saveProfileChanges() {
@@ -178,6 +189,33 @@ class _AccountScreenState extends State<AccountScreen> {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
             children: [
+              // Аватар: загрузка новой фотографии профиля
+              Center(
+                child: GestureDetector(
+                  onTap: () async {
+                    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90);
+                    if (picked != null) {
+                      tgService.setProfilePhoto(picked.path);
+                      if (mounted) setState(() {});
+                    }
+                  },
+                  child: CircleAvatar(
+                    radius: 46,
+                    backgroundColor: theme.primary.withValues(alpha: 0.2),
+                    backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
+                    child: avatar == null
+                        ? Text(fullName.isNotEmpty ? fullName[0].toUpperCase() : 'V',
+                            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold))
+                        : null,
+                  ),
+                ),
+              ),
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 10),
+                  child: Text('Нажмите на фото, чтобы сменить', style: TextStyle(color: subColor, fontSize: 12)),
+                ),
+              ),
               // Карточка: Ваше имя и Фамилия
               Container(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
