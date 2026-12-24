@@ -9,6 +9,7 @@ import 'chat_screen.dart';
 import 'notification_service.dart';
 import 'update_and_video.dart';
 import 'theme_manager.dart';
+import 'app_lock.dart';
 
 final TelegramService tgService = TelegramService();
 
@@ -35,10 +36,16 @@ class VolnaApp extends StatefulWidget {
 }
 
 class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
+  bool _locked = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try { await AppLockStore.instance.load(); } catch (_) {}
+      if (mounted) setState(() => _locked = AppLockStore.instance.enabled);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try { await VolnaThemeManager.instance.init(); } catch (_) {}
       try { await tgService.init(); } catch (_) {}
@@ -64,6 +71,9 @@ class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (_locked) {
+      return AppLockGate(onUnlocked: () => setState(() => _locked = false));
+    }
     return ListenableBuilder(
       listenable: VolnaThemeManager.instance,
       builder: (_, __) => MaterialApp(
@@ -316,6 +326,57 @@ class ChatsTab extends StatelessWidget {
     return '📎 Вложение';
   }
 
+  // Меню чата по долгому тапу на строку списка: закрепить, звук, архив
+  void _showChatActions(BuildContext context, int chatId, Map<String, dynamic> chat, String title) {
+    final theme = VolnaThemeManager.instance.current;
+    final dynamic mf = chat['notification_settings']?['mute_for'] ?? 0;
+    final bool muted = mf is int && mf > 0;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) {
+        return Container(
+          padding: const EdgeInsets.fromLTRB(10, 14, 10, 20),
+          decoration: BoxDecoration(
+            color: theme.isDark ? const Color(0xFF131622) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              ListTile(
+                leading: Icon(tgService.pinnedChatIds.contains(chatId) ? Icons.push_pin_outlined : Icons.push_pin, color: theme.primary),
+                title: Text(tgService.pinnedChatIds.contains(chatId) ? 'Открепить чат' : 'Закрепить чат'),
+                onTap: () {
+                  Navigator.pop(context);
+                  tgService.toggleChatPinned(chatId, !tgService.pinnedChatIds.contains(chatId));
+                },
+              ),
+              ListTile(
+                leading: Icon(muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined, color: theme.primary),
+                title: Text(muted ? 'Включить звук' : 'Отключить звук'),
+                onTap: () {
+                  Navigator.pop(context);
+                  tgService.setChatMuted(chatId, !muted);
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.archive_outlined, color: theme.primary),
+                title: Text(tgService.archivedChatIds.contains(chatId) ? 'Вернуть из архива' : 'Архивировать'),
+                onTap: () {
+                  Navigator.pop(context);
+                  tgService.setChatArchived(chatId, !tgService.archivedChatIds.contains(chatId));
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   // Предварительный просмотр чата по долгому нажатию на аватар.
   // История подтягивается через getChatHistory — сообщения НЕ отмечаются прочитанными.
   Future<void> _showChatPreview(BuildContext context, int chatId, String title, String? avatar) async {
@@ -533,6 +594,7 @@ class ChatsTab extends StatelessWidget {
                         final bool online = _isPeerOnline(chat);
 
                         return ListTile(
+                          onLongPress: () => _showChatActions(context, chatId, chat, title),
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(builder: (_) => ChatScreen(chatId: chatId, chatTitle: title, avatarPath: avatar)),
@@ -593,10 +655,18 @@ class ChatsTab extends StatelessWidget {
                           subtitle: Row(children: [
                             Expanded(
                               child: Text(
-                                '${isOut ? 'Вы: ' : ''}${_preview(lastMsg)}',
+                                tgService.typingUsers[chatId] != null
+                                    ? 'печатает...'
+                                    : '${isOut ? 'Вы: ' : ''}${_preview(lastMsg)}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 14, color: theme.isDark ? Colors.white60 : Colors.black54),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontStyle: tgService.typingUsers[chatId] != null ? FontStyle.italic : FontStyle.normal,
+                                  color: tgService.typingUsers[chatId] != null
+                                      ? theme.primary
+                                      : (theme.isDark ? Colors.white60 : Colors.black54),
+                                ),
                               ),
                             ),
                             if (unread > 0)
@@ -626,6 +696,77 @@ class ChatsTab extends StatelessWidget {
 
 class ContactsTab extends StatelessWidget {
   const ContactsTab({super.key});
+
+  Future<void> _createGroupDialog(BuildContext context, {required bool isChannel}) async {
+    final theme = VolnaThemeManager.instance.current;
+    final titleCtrl = TextEditingController();
+    final selected = <int>{};
+    final bool? created = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          backgroundColor: theme.isDark ? const Color(0xFF131622) : Colors.white,
+          title: Text(isChannel ? 'Новый канал' : 'Новая группа', style: TextStyle(color: theme.isDark ? Colors.white : Colors.black87)),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(labelText: 'Название'),
+                ),
+                const SizedBox(height: 8),
+                if (!isChannel) ...[
+                  const Align(alignment: Alignment.centerLeft, child: Text('Участники:', style: TextStyle(fontSize: 13))),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: tgService.contactUserIds.length,
+                      itemBuilder: (_, i) {
+                        final uid = tgService.contactUserIds[i];
+                        final u = tgService.usersCache[uid];
+                        final name = '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'.trim();
+                        return CheckboxListTile(
+                          dense: true,
+                          value: selected.contains(uid),
+                          onChanged: (v) => setState(() => v == true ? selected.add(uid) : selected.remove(uid)),
+                          title: Text(name, style: const TextStyle(fontSize: 13.5)),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+            TextButton(
+              onPressed: () {
+                if (titleCtrl.text.trim().isEmpty) return;
+                if (!isChannel && selected.isEmpty) return;
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Создать'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (created == true) {
+      if (isChannel) {
+        tgService.createNewChannel(titleCtrl.text.trim());
+      } else {
+        tgService.createNewGroup(selected.toList(), titleCtrl.text.trim());
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(isChannel ? 'Канал создаётся...' : 'Группа создаётся...')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -633,12 +774,36 @@ class ContactsTab extends StatelessWidget {
       builder: (context, _) {
         final theme = VolnaThemeManager.instance.current;
         final ids = tgService.contactUserIds;
-        if (ids.isEmpty) {
-          return Center(
-            child: Text('Список контактов пуст', style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black45)),
-          );
-        }
-        return ListView.builder(
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.group_add, size: 18),
+                      label: const Text('Создать группу'),
+                      onPressed: () => _createGroupDialog(context, isChannel: false),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.campaign_outlined, size: 18),
+                      label: const Text('Создать канал'),
+                      onPressed: () => _createGroupDialog(context, isChannel: true),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ids.isEmpty
+                  ? Center(
+                      child: Text('Список контактов пуст', style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black45)),
+                    )
+                  : ListView.builder(
           padding: const EdgeInsets.all(12),
           itemCount: ids.length,
           itemBuilder: (context, i) {
@@ -670,6 +835,9 @@ class ContactsTab extends StatelessWidget {
               ),
             );
           },
+                  ),
+            ),
+          ],
         );
       },
     );
