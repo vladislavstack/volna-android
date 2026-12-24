@@ -56,6 +56,8 @@ class TelegramService extends ChangeNotifier {
   final Map<String, List<Map<String, dynamic>>> persistentReactions = {};
   final List<Map<String, dynamic>> _offlineQueue = [];
   Completer<Map<String, dynamic>>? _pendingChatCompleter;
+  // Ожидающие ответов getChatHistory для превью аватаров (без отметки прочитанным)
+  final Map<String, Completer<List<Map<String, dynamic>>>> _historyWaiters = {};
 
   // Кэш профиля чата: участники, админы, файлы, медиа, полная информация
   final Map<int, List<Map<String, dynamic>>> membersCache = {};
@@ -298,7 +300,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.117.0',
+          'application_version': '3.101.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -322,6 +324,7 @@ class TelegramService extends ChangeNotifier {
         loadChats(limit: 100);
         _flushOfflineQueue();
         _lockRetries = 0;
+        loadStickerSets();
       } else if (stType == 'authorizationStateClosed') {
         chats.clear();
         chatFolders.clear();
@@ -420,9 +423,18 @@ class TelegramService extends ChangeNotifier {
       }
       notifyListeners();
     } else if (type == 'stickerSets') {
-      stickerSets = (u['sets'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      for (final s in stickerSets.take(6)) {
-        _send({'@type': 'getStickerSet', 'set_id': s['id']});
+      final List<Map<String, dynamic>> incoming = (u['sets'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final bool isAnimated = u['sticker_type']?['@type'] == 'stickerTypeAnimated';
+      final Map<int, Map<String, dynamic>> merged = {};
+      for (final st in [...stickerSets, ...incoming]) {
+        final bool anim = st['sticker_type']?['@type'] == 'stickerTypeAnimated';
+        if (anim == isAnimated) merged[st['id'] as int] = st;
+      }
+      stickerSets = merged.values.toList();
+      for (final st in stickerSets.take(6)) {
+        _send({'@type': 'getStickerSet', 'set_id': st['id']});
       }
       notifyListeners();
     } else if (type == 'stickerSet') {
@@ -570,6 +582,12 @@ class TelegramService extends ChangeNotifier {
             .toList();
         notifyListeners();
       }
+    } else if (type == 'messages' && (u['@extra']?.toString() ?? '').startsWith('hist_')) {
+      final List<Map<String, dynamic>> list = (u['messages'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final w = _historyWaiters.remove((u['@extra'] as String));
+      if (w != null && !w.isCompleted) w.complete(list);
     } else if (type == 'messages') {
       final list = (u['messages'] as List<dynamic>? ?? []);
       for (var m in list) {
@@ -819,6 +837,15 @@ class TelegramService extends ChangeNotifier {
     _send({'@type': 'openChat', 'chat_id': chatId});
     _send({'@type': 'getChatPinnedMessage', 'chat_id': chatId});
     _send({'@type': 'getChatHistory', 'chat_id': chatId, 'from_message_id': 0, 'offset': 0, 'limit': 50, 'only_local': false});
+  }
+
+  // История чата для превью (НЕ отмечает сообщения прочитанными)
+  Future<List<Map<String, dynamic>>> fetchHistoryPreview(int chatId, int limit) {
+    final String extra = 'hist_${chatId}_${DateTime.now().millisecondsSinceEpoch}';
+    final Completer<List<Map<String, dynamic>>> c = Completer<List<Map<String, dynamic>>>();
+    _historyWaiters[extra] = c;
+    _send({'@type': 'getChatHistory', 'chat_id': chatId, 'from_message_id': 0, 'offset': 0, 'limit': limit, 'only_local': false, '@extra': extra});
+    return c.future;
   }
 
   void markChatAsRead(int chatId, int messageId) {
@@ -1238,6 +1265,13 @@ class TelegramService extends ChangeNotifier {
           'caption': {'@type': 'formattedText', 'text': cap},
         },
       });
+
+  // Загружаем установленные наборы стикеров (обычные и анимированные) и сохранённые GIF
+  void loadStickerSets() {
+    _send({'@type': 'getAllInstalledStickerSets', 'sticker_type': {'@type': 'stickerTypeRegular'}});
+    _send({'@type': 'getAllInstalledStickerSets', 'sticker_type': {'@type': 'stickerTypeAnimated'}});
+    _send({'@type': 'getAllSavedAnimations'});
+  }
 
   void sendStickerMessage(int chatId, String remoteId) => _send({
         '@type': 'sendMessage',
