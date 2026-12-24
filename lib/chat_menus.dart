@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'telegram_service.dart';
 import 'postcard_generator.dart';
@@ -273,12 +274,12 @@ ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Зву�
 const SizedBox(width: 8),
 _profileActionBtn(Icons.call_outlined, 'Звонок', () {
 Navigator.pop(context);
-Navigator.push(context, MaterialPageRoute(builder: (_) => CallScreen(chatId: chatId, title: chatTitle)));
+Navigator.push(context, CupertinoPageRoute(builder: (_) => CallScreen(chatId: chatId, title: chatTitle)));
 }),
 const SizedBox(width: 8),
 _profileActionBtn(Icons.videocam_outlined, 'Видео', () {
 Navigator.pop(context);
-Navigator.push(context, MaterialPageRoute(builder: (_) => CallScreen(chatId: chatId, title: chatTitle, isVideo: true)));
+Navigator.push(context, CupertinoPageRoute(builder: (_) => CallScreen(chatId: chatId, title: chatTitle, isVideo: true)));
 }),
 ],
 ),
