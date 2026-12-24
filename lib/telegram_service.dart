@@ -295,7 +295,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '3.108.0',
+          'application_version': '3.101.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -339,6 +339,13 @@ class TelegramService extends ChangeNotifier {
             loadChats(limit: 100);
           }
         });
+      }
+    } else if (type == 'updateUserFullInfo') {
+      final int uid = (u['user_id'] ?? 0) as int;
+      final full = u['user_full_info'] as Map<String, dynamic>?;
+      if (uid > 0 && full != null) {
+        userFullCache[uid] = full;
+        notifyListeners();
       }
     } else if (type == 'updateUserStatus') {
       final int userId = u['user_id'] ?? 0;
