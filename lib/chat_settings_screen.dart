@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'theme_manager.dart';
+import 'app_lock.dart';
 
 class ChatAppearanceManager extends ChangeNotifier {
   ChatAppearanceManager._();
@@ -221,6 +222,57 @@ activeColor: theme.primary,
 title: Text('Авто-тёмная тема (19:00–08:00)', style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600)),
 subtitle: Text('Тема меняется сама: ночью тёмная, днём светлая', style: TextStyle(color: theme.isDark ? Colors.white38 : Colors.black38, fontSize: 11.5)),
 onChanged: (v) => tm.setAutoDark(v),
+),
+])),
+_card(theme, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+Padding(
+padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+child: Text('Блокировка приложения', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold)),
+),
+SwitchListTile(
+value: AppLockStore.instance.enabled,
+activeColor: theme.primary,
+title: Text('Блокировать при запуске', style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600)),
+subtitle: Text('PIN-код и отпечаток пальца / распознавание лица', style: TextStyle(color: theme.isDark ? Colors.white38 : Colors.black38, fontSize: 11.5)),
+onChanged: (v) async {
+  if (!v) {
+    AppLockStore.instance.enabled = false;
+    await AppLockStore.instance.save();
+    if (context.mounted) setState(() {});
+    return;
+  }
+  final c1 = TextEditingController();
+  final c2 = TextEditingController();
+  final String? pin = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: theme.isDark ? const Color(0xFF131622) : Colors.white,
+      title: Text('Задайте PIN-код', style: TextStyle(color: theme.isDark ? Colors.white : Colors.black87)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(controller: c1, obscureText: true, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'PIN-код')),
+          TextField(controller: c2, obscureText: true, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Повторите PIN-код')),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+        TextButton(
+          onPressed: () {
+            if (c1.text.trim().length < 4 || c1.text.trim() != c2.text.trim()) return;
+            Navigator.pop(ctx, c1.text.trim());
+          },
+          child: const Text('Готово'),
+        ),
+      ],
+    ),
+  );
+  if (pin != null) {
+    AppLockStore.instance.setPin(pin);
+    await AppLockStore.instance.save();
+    if (context.mounted) setState(() {});
+  }
+},
 ),
 ])),
 _card(theme, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
