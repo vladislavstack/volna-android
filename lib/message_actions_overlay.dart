@@ -11,13 +11,13 @@ import 'theme_manager.dart';
 /// compact action list below, theme-aware colors.
 class MessageActionsOverlay {
   static const List<String> _quickEmojis = [
-    '鉂わ笍',
-    '馃憤',
-    '馃敟',
-    '馃槀',
-    '馃槷',
-    '馃槩',
-    '馃憦'
+    '\u{1F44D}',
+    '\u2764\uFE0F',
+    '\u{1F525}',
+    '\u{1F602}',
+    '\u{1F62E}',
+    '\u{1F622}',
+    '\u{1F64F}'
   ];
 
   static void show({
