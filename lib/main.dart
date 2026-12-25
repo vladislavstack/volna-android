@@ -780,8 +780,8 @@ class ChatsTab extends StatelessWidget {
       return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
     if (kind == 'messagePhoto') return '🖼 Фотография';
     if (kind == 'messageVoiceNote') return '🎤 Голосовое сообщение';
-    if (kind == 'messageVideoNote') return '⭕ Видеосообщение';
-    return '📎 Вложение';
+    if (kind == 'messageVideoNote') return ' Видеосообщение';
+    return 'Вложение';
   }
 
   bool _isPeerOnline(Map<String, dynamic> chat) {
@@ -816,18 +816,21 @@ class ChatsTab extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: const Text('Все'),
-                      selected: tgService.selectedFolderId == 0,
-                      selectedColor: theme.primary,
-                      backgroundColor: theme.surfaceBg,
-                      labelStyle: TextStyle(
-                        color: tgService.selectedFolderId == 0
-                            ? (theme.isDark ? Colors.black : Colors.white)
-                            : (theme.isDark ? Colors.white : Colors.black87),
-                        fontWeight: FontWeight.bold,
+                    child: TapScale(
+                      scale: 0.94,
+                      child: ChoiceChip(
+                        label: const Text('Все'),
+                        selected: tgService.selectedFolderId == 0,
+                        selectedColor: theme.primary,
+                        backgroundColor: theme.surfaceBg,
+                        labelStyle: TextStyle(
+                          color: tgService.selectedFolderId == 0
+                              ? (theme.isDark ? Colors.black : Colors.white)
+                              : (theme.isDark ? Colors.white : Colors.black87),
+                          fontWeight: FontWeight.bold,
+                        ),
+                        onSelected: (_) => tgService.selectChatFolder(0),
                       ),
-                      onSelected: (_) => tgService.selectChatFolder(0),
                     ),
                   ),
                   ...tgService.chatFolders.map((folder) {
@@ -837,18 +840,23 @@ class ChatsTab extends StatelessWidget {
                     final bool sel = tgService.selectedFolderId == fId;
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(fTitle),
-                        selected: sel,
-                        selectedColor: theme.primary,
-                        backgroundColor: theme.surfaceBg,
-                        labelStyle: TextStyle(
-                          color: sel
-                              ? (theme.isDark ? Colors.black : Colors.white)
-                              : (theme.isDark ? Colors.white : Colors.black87),
-                          fontWeight: FontWeight.bold,
+                      child: TapScale(
+                        scale: 0.94,
+                        child: ChoiceChip(
+                          label: Text(fTitle),
+                          selected: sel,
+                          selectedColor: theme.primary,
+                          backgroundColor: theme.surfaceBg,
+                          labelStyle: TextStyle(
+                            color: sel
+                                ? (theme.isDark ? Colors.black : Colors.white)
+                                : (theme.isDark
+                                    ? Colors.white
+                                    : Colors.black87),
+                            fontWeight: FontWeight.bold,
+                          ),
+                          onSelected: (_) => tgService.selectChatFolder(fId),
                         ),
-                        onSelected: (_) => tgService.selectChatFolder(fId),
                       ),
                     );
                   }),
@@ -879,11 +887,9 @@ class ChatsTab extends StatelessWidget {
                     )
                   : ListView.separated(
                       itemCount: filtered.length,
-                      separatorBuilder: (_, __) => Divider(
-                        color: theme.isDark ? Colors.white10 : Colors.black12,
-                        height: 1,
-                        indent: 78,
-                      ),
+                      separatorBuilder: (_, __) => const SizedBox(height: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 6),
                       itemBuilder: (context, i) {
                         final chat = filtered[i];
                         final int chatId = chat['id'] as int;
@@ -900,133 +906,163 @@ class ChatsTab extends StatelessWidget {
                             chat['photo']?['small'] as Map<String, dynamic>?);
                         final bool online = _isPeerOnline(chat);
 
-                        return ListTile(
-                          onLongPress: () =>
-                              _showChatActions(context, chatId, chat, title),
-                          onTap: () => Navigator.push(
-                            context,
-                            CupertinoPageRoute(
-                                builder: (_) => ChatScreen(
-                                    chatId: chatId,
-                                    chatTitle: title,
-                                    avatarPath: avatar)),
-                          ),
-                          leading: Stack(
-                            alignment: Alignment.bottomRight,
-                            children: [
-                              GestureDetector(
-                                onLongPress: () => _showChatPreview(
-                                    context, chatId, title, avatar),
-                                child: Hero(
-                                  tag: 'avatar_$chatId',
-                                  child: CircleAvatar(
-                                    radius: 26,
-                                    backgroundColor:
-                                        theme.secondary.withValues(alpha: 0.25),
-                                    backgroundImage: avatar != null
-                                        ? FileImage(File(avatar))
-                                        : null,
-                                    child: avatar == null
-                                        ? Text(
-                                            title.isNotEmpty
-                                                ? title[0].toUpperCase()
-                                                : '?',
-                                            style: TextStyle(
-                                                color: theme.primary,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 20),
-                                          )
-                                        : null,
-                                  ),
-                                ),
-                              ),
-                              if (online)
-                                Container(
-                                  width: 13,
-                                  height: 13,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF22C55E),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                        color: theme.scaffoldBg, width: 2),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          title: Row(children: [
-                            Expanded(
-                              child: Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 16),
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(begin: 0.0, end: 1.0),
+                            duration: const Duration(milliseconds: 340),
+                            curve: Interval((i * 0.045).clamp(0.0, 0.75), 1.0,
+                                curve: Curves.easeOutCubic),
+                            builder: (context, v, child) => Opacity(
+                              opacity: v,
+                              child: Transform.translate(
+                                offset: Offset(0, (1 - v) * 16),
+                                child: child,
                               ),
                             ),
-                            if (isOut)
-                              Icon(
-                                isRead ? Icons.done_all : Icons.done,
-                                size: 16,
-                                color: isRead
-                                    ? theme.primary
-                                    : (theme.isDark
-                                        ? Colors.white38
-                                        : Colors.black38),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: theme.isDark
+                                    ? Colors.white.withValues(alpha: 0.045)
+                                    : Colors.black.withValues(alpha: 0.035),
+                                borderRadius: BorderRadius.circular(18),
                               ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _fmtTime(lastMsg?['date'] as int?),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: unread > 0
-                                    ? theme.primary
-                                    : (theme.isDark
-                                        ? Colors.white38
-                                        : Colors.black45),
-                              ),
-                            ),
-                          ]),
-                          subtitle: Row(children: [
-                            Expanded(
-                              child: Text(
-                                tgService.typingUsers[chatId] != null
-                                    ? 'печатает...'
-                                    : '${isOut ? 'Вы: ' : ''}${_preview(lastMsg)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontStyle:
+                              child: ListTile(
+                                onLongPress: () => _showChatActions(
+                                    context, chatId, chat, title),
+                                onTap: () => Navigator.push(
+                                  context,
+                                  CupertinoPageRoute(
+                                      builder: (_) => ChatScreen(
+                                          chatId: chatId,
+                                          chatTitle: title,
+                                          avatarPath: avatar)),
+                                ),
+                                leading: Stack(
+                                  alignment: Alignment.bottomRight,
+                                  children: [
+                                    GestureDetector(
+                                      onLongPress: () => _showChatPreview(
+                                          context, chatId, title, avatar),
+                                      child: Hero(
+                                        tag: 'avatar_$chatId',
+                                        child: CircleAvatar(
+                                          radius: 26,
+                                          backgroundColor: theme.secondary
+                                              .withValues(alpha: 0.25),
+                                          backgroundImage: avatar != null
+                                              ? FileImage(File(avatar))
+                                              : null,
+                                          child: avatar == null
+                                              ? Text(
+                                                  title.isNotEmpty
+                                                      ? title[0].toUpperCase()
+                                                      : '?',
+                                                  style: TextStyle(
+                                                      color: theme.primary,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      fontSize: 20),
+                                                )
+                                              : null,
+                                        ),
+                                      ),
+                                    ),
+                                    if (online)
+                                      Container(
+                                        width: 13,
+                                        height: 13,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF22C55E),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                              color: theme.scaffoldBg,
+                                              width: 2),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                title: Row(children: [
+                                  Expanded(
+                                    child: Text(
+                                      title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16),
+                                    ),
+                                  ),
+                                  if (isOut)
+                                    Icon(
+                                      isRead ? Icons.done_all : Icons.done,
+                                      size: 16,
+                                      color: isRead
+                                          ? theme.primary
+                                          : (theme.isDark
+                                              ? Colors.white38
+                                              : Colors.black38),
+                                    ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    _fmtTime(lastMsg?['date'] as int?),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: unread > 0
+                                          ? theme.primary
+                                          : (theme.isDark
+                                              ? Colors.white38
+                                              : Colors.black45),
+                                    ),
+                                  ),
+                                ]),
+                                subtitle: Row(children: [
+                                  Expanded(
+                                    child: Text(
                                       tgService.typingUsers[chatId] != null
-                                          ? FontStyle.italic
-                                          : FontStyle.normal,
-                                  color: tgService.typingUsers[chatId] != null
-                                      ? theme.primary
-                                      : (theme.isDark
-                                          ? Colors.white60
-                                          : Colors.black54),
-                                ),
+                                          ? 'печатает...'
+                                          : '${isOut ? 'Вы: ' : ''}${_preview(lastMsg)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontStyle:
+                                            tgService.typingUsers[chatId] !=
+                                                    null
+                                                ? FontStyle.italic
+                                                : FontStyle.normal,
+                                        color: tgService.typingUsers[chatId] !=
+                                                null
+                                            ? theme.primary
+                                            : (theme.isDark
+                                                ? Colors.white60
+                                                : Colors.black54),
+                                      ),
+                                    ),
+                                  ),
+                                  if (unread > 0)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                          color: theme.primary,
+                                          borderRadius:
+                                              BorderRadius.circular(12)),
+                                      child: Text(
+                                        '$unread',
+                                        style: TextStyle(
+                                          color: theme.isDark
+                                              ? Colors.black
+                                              : Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                ]),
                               ),
                             ),
-                            if (unread > 0)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                    color: theme.primary,
-                                    borderRadius: BorderRadius.circular(12)),
-                                child: Text(
-                                  '$unread',
-                                  style: TextStyle(
-                                    color: theme.isDark
-                                        ? Colors.black
-                                        : Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                          ]),
+                          ),
                         );
                       },
                     ),
@@ -1495,22 +1531,31 @@ class _TapScaleState extends State<TapScale> {
   bool _down = false;
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) {
-        HapticFeedback.lightImpact();
-        setState(() => _down = true);
-      },
-      onTapUp: (_) => setState(() => _down = false),
-      onTapCancel: () => setState(() => _down = false),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: _down ? widget.scale : 1.0,
-        duration: const Duration(milliseconds: 190),
-        curve: _down ? Curves.easeOut : Curves.easeOutBack,
-        child: widget.child,
-      ),
+    final scaled = AnimatedScale(
+      scale: _down ? widget.scale : 1.0,
+      duration: const Duration(milliseconds: 190),
+      curve: _down ? Curves.easeOut : Curves.easeOutBack,
+      child: widget.child,
     );
+    // Listener не участвует в жестовых аренах — не перехватывает тапы
+    // у внешних кнопок (InkWell, ChoiceChip, GestureDetector навбара).
+    final listener = Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (_) {
+        HapticFeedback.lightImpact();
+        if (!_down) setState(() => _down = true);
+      },
+      onPointerUp: (_) {
+        if (_down) setState(() => _down = false);
+      },
+      onPointerCancel: () {
+        if (_down) setState(() => _down = false);
+      },
+      child: widget.onTap != null
+          ? GestureDetector(onTap: widget.onTap, child: scaled)
+          : scaled,
+    );
+    return listener;
   }
 }
 
