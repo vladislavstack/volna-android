@@ -15,7 +15,6 @@ import 'theme_manager.dart';
 import 'update_and_video.dart';
 import 'settings_header_and_qr.dart';
 
-
 class SettingsTab extends StatefulWidget {
   const SettingsTab({super.key});
   @override
@@ -43,7 +42,8 @@ class _SettingsTabState extends State<SettingsTab> {
         }
       }
       if (mounted) {
-        setState(() => _cacheSizeText = '${(bytes / (1024 * 1024)).toStringAsFixed(1)} МБ');
+        setState(() => _cacheSizeText =
+            '${(bytes / (1024 * 1024)).toStringAsFixed(1)} МБ');
       }
     } catch (_) {
       if (mounted) setState(() => _cacheSizeText = '0.0 МБ');
@@ -68,7 +68,8 @@ class _SettingsTabState extends State<SettingsTab> {
     showModalBottomSheet(
       context: context,
       backgroundColor: theme.surfaceBg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(18),
@@ -76,20 +77,38 @@ class _SettingsTabState extends State<SettingsTab> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Каталог открыток Volna', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
+              Text('Каталог открыток Volna',
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: theme.primary)),
               const SizedBox(height: 6),
-              Text('Отправляйте фирменные открытки прямо из панели эмодзи в любом чате!', style: TextStyle(fontSize: 13, color: theme.isDark ? Colors.white60 : Colors.black54)),
+              Text(
+                  'Отправляйте фирменные открытки прямо из панели эмодзи в любом чате!',
+                  style: TextStyle(
+                      fontSize: 13,
+                      color: theme.isDark ? Colors.white60 : Colors.black54)),
               const SizedBox(height: 12),
-              const ListTile(leading: Text('🎉', style: TextStyle(fontSize: 28)), title: Text('С праздником!')),
-              const ListTile(leading: Text('❤️', style: TextStyle(fontSize: 28)), title: Text('Люблю тебя')),
-              const ListTile(leading: Text('🎂', style: TextStyle(fontSize: 28)), title: Text('С Днём Рождения!')),
-              const ListTile(leading: Text('✨', style: TextStyle(fontSize: 28)), title: Text('Удачи и вдохновения')),
+              const ListTile(
+                  leading: Text('🎉', style: TextStyle(fontSize: 28)),
+                  title: Text('С праздником!')),
+              const ListTile(
+                  leading: Text('❤️', style: TextStyle(fontSize: 28)),
+                  title: Text('Люблю тебя')),
+              const ListTile(
+                  leading: Text('🎂', style: TextStyle(fontSize: 28)),
+                  title: Text('С Днём Рождения!')),
+              const ListTile(
+                  leading: Text('✨', style: TextStyle(fontSize: 28)),
+                  title: Text('Удачи и вдохновения')),
             ],
           ),
         ),
       ),
     );
-  }  @override
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([tgService, VolnaThemeManager.instance]),
@@ -97,37 +116,47 @@ class _SettingsTabState extends State<SettingsTab> {
         final theme = VolnaThemeManager.instance.current;
         final subColor = theme.isDark ? Colors.white54 : Colors.black54;
         final u = tgService.currentUser;
-        final name = '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'.trim();
+        final name =
+            '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'
+                .trim();
         final phone = u?['phone_number']?.toString() ?? '';
-        final avatar = tgService.getFilePath(u?['profile_photo']?['small'] as Map<String, dynamic>?);
+        final avatar = tgService.getFilePath(
+            u?['profile_photo']?['small'] as Map<String, dynamic>?);
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
           children: [
-SafeArea(
-  bottom: false,
-  child: Row(
-    children: [
-      IconButton(
-        icon: Icon(Icons.qr_code, color: theme.primary),
-        onPressed: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const QrProfileScreen())),
-      ),
-      const Spacer(),
-      IconButton(
-        icon: const Icon(Icons.search),
-        onPressed: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const SettingsSearchScreen())),
-      ),
-      IconButton(
-        icon: const Icon(Icons.logout, color: Colors.redAccent),
-        onPressed: () => tgService.logOut(),
-      ),
-    ],
-  ),
-),
+            SafeArea(
+              bottom: false,
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: Icon(Icons.qr_code, color: theme.primary),
+                    onPressed: () => Navigator.push(
+                        context,
+                        CupertinoPageRoute(
+                            builder: (_) => const QrProfileScreen())),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.search),
+                    onPressed: () => Navigator.push(
+                        context,
+                        CupertinoPageRoute(
+                            builder: (_) => const SettingsSearchScreen())),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.logout, color: Colors.redAccent),
+                    onPressed: () => tgService.logOut(),
+                  ),
+                ],
+              ),
+            ),
             Center(
               child: GestureDetector(
                 onTap: () async {
-                  final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+                  final img = await ImagePicker()
+                      .pickImage(source: ImageSource.gallery, imageQuality: 85);
                   if (img != null) tgService.setProfilePhoto(img.path);
                 },
                 child: Stack(
@@ -136,94 +165,170 @@ SafeArea(
                     CircleAvatar(
                       radius: 46,
                       backgroundColor: theme.secondary.withValues(alpha: 0.25),
-                      backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
+                      backgroundImage:
+                          avatar != null ? FileImage(File(avatar)) : null,
                       child: avatar == null
                           ? Text(
                               name.isNotEmpty ? name[0].toUpperCase() : 'V',
-                              style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold, color: theme.primary),
+                              style: TextStyle(
+                                  fontSize: 34,
+                                  fontWeight: FontWeight.bold,
+                                  color: theme.primary),
                             )
                           : null,
                     ),
                     CircleAvatar(
                       radius: 15,
                       backgroundColor: theme.primary,
-                      child: Icon(Icons.camera_alt, size: 16, color: theme.isDark ? Colors.black : Colors.white),
+                      child: Icon(Icons.camera_alt,
+                          size: 16,
+                          color: theme.isDark ? Colors.black : Colors.white),
                     ),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 10),
-            Center(child: Text(name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+            Center(
+                child: Text(name,
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.bold))),
             if (phone.isNotEmpty)
-              Center(child: Text('+$phone', style: TextStyle(color: subColor, fontSize: 13.5))),
+              Center(
+                  child: Text('+$phone',
+                      style: TextStyle(color: subColor, fontSize: 13.5))),
             const SizedBox(height: 14),
             Container(
               decoration: BoxDecoration(
-                color: theme.surfaceBg,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: theme.isDark ? Colors.white10 : Colors.black12),
+                color: theme.isDark
+                    ? Colors.white.withValues(alpha: 0.045)
+                    : Colors.black.withValues(alpha: 0.035),
+                borderRadius: BorderRadius.circular(18),
               ),
               child: Column(
                 children: [
                   ListTile(
-                    leading: _iconBadge(Icons.person_outline, const Color(0xFF0EA5E9)),
-                    title: const Text('Аккаунт', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Номер, имя пользователя, «О себе»', style: TextStyle(color: subColor, fontSize: 12.5)),
-                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const AccountScreen())),
+                    leading: _iconBadge(
+                        Icons.person_outline, const Color(0xFF0EA5E9)),
+                    title: const Text('Аккаунт',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Номер, имя пользователя, «О себе»',
+                        style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing:
+                        Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: () => Navigator.push(
+                        context,
+                        CupertinoPageRoute(
+                            builder: (_) => const AccountScreen())),
                   ),
                   ListTile(
-                    leading: _iconBadge(Icons.chat_bubble_outline, const Color(0xFF38BDF8)),
-                    title: const Text('Настройки чатов', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Обои, размер текста, тема: ${theme.name}', style: TextStyle(color: subColor, fontSize: 12.5)),
-                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const ChatSettingsScreen())),
+                    leading: _iconBadge(
+                        Icons.chat_bubble_outline, const Color(0xFF38BDF8)),
+                    title: const Text('Настройки чатов',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Обои, размер текста, тема: ${theme.name}',
+                        style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing:
+                        Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: () => Navigator.push(
+                        context,
+                        CupertinoPageRoute(
+                            builder: (_) => const ChatSettingsScreen())),
                   ),
                   ListTile(
-                    leading: _iconBadge(Icons.lock_outline, const Color(0xFF34D399)),
-                    title: const Text('Конфиденциальность', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Время захода, устройства, ключи доступа', style: TextStyle(color: subColor, fontSize: 12.5)),
-                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const PrivacySettingsScreen())),
+                    leading:
+                        _iconBadge(Icons.lock_outline, const Color(0xFF34D399)),
+                    title: const Text('Конфиденциальность',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Время захода, устройства, ключи доступа',
+                        style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing:
+                        Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: () => Navigator.push(
+                        context,
+                        CupertinoPageRoute(
+                            builder: (_) => const PrivacySettingsScreen())),
                   ),
                   ListTile(
-                    leading: _iconBadge(Icons.notifications_none, const Color(0xFFFB7185)),
-                    title: const Text('Уведомления', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Звуки, звонки, счётчик сообщений', style: TextStyle(color: subColor, fontSize: 12.5)),
-                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const NotificationsSettingsScreen())),
+                    leading: _iconBadge(
+                        Icons.notifications_none, const Color(0xFFFB7185)),
+                    title: const Text('Уведомления',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Звуки, звонки, счётчик сообщений',
+                        style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing:
+                        Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: () => Navigator.push(
+                        context,
+                        CupertinoPageRoute(
+                            builder: (_) =>
+                                const NotificationsSettingsScreen())),
                   ),
                   ListTile(
-                    leading: _iconBadge(Icons.pie_chart_outline, const Color(0xFF2DD4BF)),
-                    title: const Text('Данные и память', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Настройки загрузки медиафайлов ($_cacheSizeText)', style: TextStyle(color: subColor, fontSize: 12.5)),
-                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    leading: _iconBadge(
+                        Icons.pie_chart_outline, const Color(0xFF2DD4BF)),
+                    title: const Text('Данные и память',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text(
+                        'Настройки загрузки медиафайлов ($_cacheSizeText)',
+                        style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing:
+                        Icon(Icons.chevron_right, color: subColor, size: 20),
                     onTap: () async {
-                      await Navigator.push(context, CupertinoPageRoute(builder: (_) => const DataAndStorageScreen()));
+                      await Navigator.push(
+                          context,
+                          CupertinoPageRoute(
+                              builder: (_) => const DataAndStorageScreen()));
                       _calcCacheSize();
                     },
                   ),
                   ListTile(
-                    leading: _iconBadge(Icons.folder_outlined, const Color(0xFFFACC15)),
-                    title: const Text('Папки с чатами', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Сортировка чатов по папкам', style: TextStyle(color: subColor, fontSize: 12.5)),
-                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const ChatFoldersScreen())),
+                    leading: _iconBadge(
+                        Icons.folder_outlined, const Color(0xFFFACC15)),
+                    title: const Text('Папки с чатами',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Сортировка чатов по папкам',
+                        style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing:
+                        Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: () => Navigator.push(
+                        context,
+                        CupertinoPageRoute(
+                            builder: (_) => const ChatFoldersScreen())),
                   ),
                   ListTile(
-                    leading: _iconBadge(Icons.devices_outlined, const Color(0xFFFB923C)),
-                    title: const Text('Устройства', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Управление активными сеансами', style: TextStyle(color: subColor, fontSize: 12.5)),
-                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const DevicesScreen())),
+                    leading: _iconBadge(
+                        Icons.devices_outlined, const Color(0xFFFB923C)),
+                    title: const Text('Устройства',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Управление активными сеансами',
+                        style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing:
+                        Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: () => Navigator.push(
+                        context,
+                        CupertinoPageRoute(
+                            builder: (_) => const DevicesScreen())),
                   ),
                   ListTile(
-                    leading: _iconBadge(Icons.language, const Color(0xFFC084FC)),
-                    title: const Text('Язык', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text(_selectedLanguage, style: TextStyle(color: subColor, fontSize: 12.5)),
-                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
-                    onTap: () => setState(() => _selectedLanguage = _selectedLanguage == 'Русский' ? 'English' : 'Русский'),
+                    leading:
+                        _iconBadge(Icons.language, const Color(0xFFC084FC)),
+                    title: const Text('Язык',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text(_selectedLanguage,
+                        style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing:
+                        Icon(Icons.chevron_right, color: subColor, size: 20),
+                    onTap: () => setState(() => _selectedLanguage =
+                        _selectedLanguage == 'Русский' ? 'English' : 'Русский'),
                   ),
                 ],
               ),
@@ -231,26 +336,38 @@ SafeArea(
             const SizedBox(height: 14),
             Container(
               decoration: BoxDecoration(
-                color: theme.surfaceBg,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: theme.primary.withValues(alpha: 0.45)),
+                color: theme.isDark
+                    ? Colors.white.withValues(alpha: 0.045)
+                    : Colors.black.withValues(alpha: 0.035),
+                borderRadius: BorderRadius.circular(18),
               ),
               child: Column(
                 children: [
                   ListTile(
-                    leading: _iconBadge(Icons.star_border, const Color(0xFFD946EF)),
-                    title: const Text('Подписка Volna+', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Оплата подписки скоро откроется', style: TextStyle(color: subColor, fontSize: 12.5)),
-                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    leading:
+                        _iconBadge(Icons.star_border, const Color(0xFFD946EF)),
+                    title: const Text('Подписка Volna+',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Оплата подписки скоро откроется',
+                        style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing:
+                        Icon(Icons.chevron_right, color: subColor, size: 20),
                     onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Volna+ скоро станет доступна для всех пользователей')),
+                      const SnackBar(
+                          content: Text(
+                              'Volna+ скоро станет доступна для всех пользователей')),
                     ),
                   ),
                   ListTile(
                     leading: _iconBadge(Icons.card_giftcard, theme.primary),
-                    title: const Text('Каталог открыток Volna', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
-                    subtitle: Text('Доступно 4 открытки', style: TextStyle(color: subColor, fontSize: 12.5)),
-                    trailing: Icon(Icons.chevron_right, color: subColor, size: 20),
+                    title: const Text('Каталог открыток Volna',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15.5)),
+                    subtitle: Text('Доступно 4 открытки',
+                        style: TextStyle(color: subColor, fontSize: 12.5)),
+                    trailing:
+                        Icon(Icons.chevron_right, color: subColor, size: 20),
                     onTap: _openPostcardsCatalog,
                   ),
                 ],
@@ -258,7 +375,8 @@ SafeArea(
             ),
             const SizedBox(height: 18),
             GestureDetector(
-              onTap: () => VolnaUpdater.checkForUpdates(context, showNoUpdatesToast: true),
+              onTap: () => VolnaUpdater.checkForUpdates(context,
+                  showNoUpdatesToast: true),
               child: Center(
                 child: Text(
                   'Volna Messenger для Android v${VolnaUpdater.currentVersion}',
@@ -277,7 +395,8 @@ class ProfileTab extends StatelessWidget {
   final VoidCallback onOpenSettings;
   const ProfileTab({super.key, required this.onOpenSettings});
 
-  void _editFieldDialog(BuildContext context, String title, String initial, void Function(String) onSave) {
+  void _editFieldDialog(BuildContext context, String title, String initial,
+      void Function(String) onSave) {
     final ctrl = TextEditingController(text: initial);
     showDialog(
       context: context,
@@ -286,7 +405,8 @@ class ProfileTab extends StatelessWidget {
         title: Text(title),
         content: TextField(controller: ctrl, autofocus: true),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: VolnaThemeManager.instance.current.primary,
@@ -310,10 +430,14 @@ class ProfileTab extends StatelessWidget {
       builder: (context, _) {
         final theme = VolnaThemeManager.instance.current;
         final u = tgService.currentUser;
-        final name = '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'.trim();
+        final name =
+            '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'
+                .trim();
         final phone = u?['phone_number']?.toString() ?? '';
-        final username = u?['usernames']?['editable_username']?.toString() ?? '';
-        final avatar = tgService.getFilePath(u?['profile_photo']?['small'] as Map<String, dynamic>?);
+        final username =
+            u?['usernames']?['editable_username']?.toString() ?? '';
+        final avatar = tgService.getFilePath(
+            u?['profile_photo']?['small'] as Map<String, dynamic>?);
 
         return ListView(
           padding: const EdgeInsets.all(16),
@@ -321,7 +445,8 @@ class ProfileTab extends StatelessWidget {
             Center(
               child: GestureDetector(
                 onTap: () async {
-                  final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+                  final img = await ImagePicker()
+                      .pickImage(source: ImageSource.gallery, imageQuality: 85);
                   if (img != null) tgService.setProfilePhoto(img.path);
                 },
                 child: Stack(
@@ -330,50 +455,66 @@ class ProfileTab extends StatelessWidget {
                     CircleAvatar(
                       radius: 52,
                       backgroundColor: theme.secondary.withValues(alpha: 0.3),
-                      backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
+                      backgroundImage:
+                          avatar != null ? FileImage(File(avatar)) : null,
                       child: avatar == null
                           ? Text(
                               name.isNotEmpty ? name[0].toUpperCase() : 'V',
-                              style: TextStyle(fontSize: 38, fontWeight: FontWeight.bold, color: theme.primary),
+                              style: TextStyle(
+                                  fontSize: 38,
+                                  fontWeight: FontWeight.bold,
+                                  color: theme.primary),
                             )
                           : null,
                     ),
                     CircleAvatar(
                       radius: 17,
                       backgroundColor: theme.primary,
-                      child: const Icon(Icons.camera_alt, size: 18, color: Colors.black),
+                      child: const Icon(Icons.camera_alt,
+                          size: 18, color: Colors.black),
                     ),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 14),
-            Center(child: Text(name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))),
+            Center(
+                child: Text(name,
+                    style: const TextStyle(
+                        fontSize: 22, fontWeight: FontWeight.bold))),
             if (phone.isNotEmpty)
               Center(
                 child: Text(
                   '+$phone',
-                  style: TextStyle(color: theme.isDark ? Colors.white60 : Colors.black54, fontSize: 14),
+                  style: TextStyle(
+                      color: theme.isDark ? Colors.white60 : Colors.black54,
+                      fontSize: 14),
                 ),
               ),
             const SizedBox(height: 20),
             Card(
               color: theme.surfaceBg,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18)),
               child: Column(
                 children: [
                   ListTile(
                     leading: Icon(Icons.alternate_email, color: theme.primary),
-                    title: Text(username.isNotEmpty ? '@$username' : 'Указать имя пользователя'),
+                    title: Text(username.isNotEmpty
+                        ? '@$username'
+                        : 'Указать имя пользователя'),
                     subtitle: const Text('Имя пользователя'),
-                    onTap: () => _editFieldDialog(context, 'Имя пользователя', username, tgService.updateUsername),
+                    onTap: () => _editFieldDialog(context, 'Имя пользователя',
+                        username, tgService.updateUsername),
                   ),
                   const Divider(height: 1, indent: 56),
                   ListTile(
                     leading: Icon(Icons.info_outline, color: theme.primary),
                     title: const Text('О себе'),
-                    subtitle: const Text('Нажмите, чтобы изменить описание профиля'),
-                    onTap: () => _editFieldDialog(context, 'О себе', '', tgService.updateBio),
+                    subtitle:
+                        const Text('Нажмите, чтобы изменить описание профиля'),
+                    onTap: () => _editFieldDialog(
+                        context, 'О себе', '', tgService.updateBio),
                   ),
                   const Divider(height: 1, indent: 56),
                   ListTile(
@@ -390,10 +531,12 @@ class ProfileTab extends StatelessWidget {
                 foregroundColor: Colors.redAccent,
                 side: const BorderSide(color: Colors.redAccent),
                 padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
               ),
               icon: const Icon(Icons.logout),
-              label: const Text('Выйти из аккаунта', style: TextStyle(fontWeight: FontWeight.bold)),
+              label: const Text('Выйти из аккаунта',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
               onPressed: () => tgService.logOut(),
             ),
           ],
@@ -432,7 +575,8 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
         title: TextField(
           controller: _ctrl,
           autofocus: true,
-          decoration: const InputDecoration(hintText: 'Поиск чатов...', border: InputBorder.none),
+          decoration: const InputDecoration(
+              hintText: 'Поиск чатов...', border: InputBorder.none),
           onChanged: (v) => setState(() => _query = v.trim()),
         ),
         actions: [
@@ -452,17 +596,23 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
           final chat = results[i];
           final int chatId = chat['id'] as int;
           final String title = chat['title']?.toString() ?? 'Чат';
-          final avatar = tgService.getFilePath(chat['photo']?['small'] as Map<String, dynamic>?);
+          final avatar = tgService
+              .getFilePath(chat['photo']?['small'] as Map<String, dynamic>?);
           return ListTile(
             leading: CircleAvatar(
               backgroundColor: theme.secondary.withValues(alpha: 0.25),
               backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
-              child: avatar == null ? Text(title.isNotEmpty ? title[0].toUpperCase() : '?') : null,
+              child: avatar == null
+                  ? Text(title.isNotEmpty ? title[0].toUpperCase() : '?')
+                  : null,
             ),
-            title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+            title: Text(title,
+                style: const TextStyle(fontWeight: FontWeight.bold)),
             onTap: () => Navigator.pushReplacement(
               context,
-              CupertinoPageRoute(builder: (_) => ChatScreen(chatId: chatId, chatTitle: title, avatarPath: avatar)),
+              CupertinoPageRoute(
+                  builder: (_) => ChatScreen(
+                      chatId: chatId, chatTitle: title, avatarPath: avatar)),
             ),
           );
         },
