@@ -457,6 +457,50 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 }
 
 class ChatsTab extends StatelessWidget {
+  Widget _archiveBanner(dynamic theme) {
+    final archived = tgService.archivedChatIds.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+      child: TapScale(
+        scale: 0.97,
+        onTap: () => Navigator.push(
+            context, CupertinoPageRoute(builder: (_) => ArchiveScreen())),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: theme.isDark
+                ? Colors.white.withValues(alpha: 0.045)
+                : Colors.black.withValues(alpha: 0.035),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.archive_outlined,
+                  size: 20,
+                  color: theme.isDark ? Colors.white70 : Colors.black54),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text('Архив',
+                    style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: theme.isDark ? Colors.white : Colors.black87)),
+              ),
+              Text('$archived',
+                  style: TextStyle(
+                      fontSize: 13,
+                      color: theme.isDark ? Colors.white54 : Colors.black45)),
+              const SizedBox(width: 6),
+              Icon(Icons.chevron_right,
+                  size: 20,
+                  color: theme.isDark ? Colors.white54 : Colors.black45),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   const ChatsTab({super.key});
 
   // Горизонтальная строка закреплённых чатов над списком
@@ -803,7 +847,10 @@ class ChatsTab extends StatelessWidget {
         final theme = VolnaThemeManager.instance.current;
         if (tgService.chats.isEmpty)
           return const Center(child: Text('Загрузка чатов...'));
-        final filtered = tgService.getFilteredChats();
+        final filtered = tgService
+            .getFilteredChats()
+            .where((c) => !tgService.archivedChatIds.contains(c['id']))
+            .toList();
 
         return Column(children: [
           if (tgService.chatFolders.isNotEmpty)
@@ -863,6 +910,7 @@ class ChatsTab extends StatelessWidget {
                 ],
               ),
             ),
+          if (tgService.archivedChatIds.isNotEmpty) _archiveBanner(theme),
           Expanded(
             child: RefreshIndicator(
               color: theme.primary,
@@ -1848,4 +1896,174 @@ class _SlideGradientTransform extends GradientTransform {
   @override
   Matrix4? transform(Rect bounds, {TextDirection? textDirection}) =>
       Matrix4.translationValues(bounds.width * dx, 0, 0);
+}
+
+/// Экран «Архив»: чаты, помещённые в архив.
+class ArchiveScreen extends StatelessWidget {
+  const ArchiveScreen({super.key});
+
+  String _previewOf(Map<String, dynamic>? msg) {
+    if (msg == null) return 'Нет сообщений';
+    final c = msg['content'] as Map<String, dynamic>?;
+    final t = c?['@type']?.toString() ?? '';
+    if (t == 'messageText') return c?['text']?['text']?.toString() ?? '';
+    if (t == 'messagePhoto') {
+      return '🖼 ${(c?['caption']?['text'] ?? '').toString().isEmpty ? 'Фото' : c?['caption']?['text']}';
+    }
+    if (t == 'messageVoiceNote') return '🎤 Голосовое сообщение';
+    if (t == 'messageVideoNote' || t == 'messageVideo')
+      return '⭕ Видеосообщение';
+    if (t == 'messageSticker')
+      return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
+    if (t == 'messageAnimation') return '👾 GIF';
+    return '📎 Вложение';
+  }
+
+  List<Map<String, dynamic>> _archivedChats() {
+    final List<Map<String, dynamic>> list = tgService.chats
+        .where((c) => tgService.archivedChatIds.contains(c['id']))
+        .toList();
+    list.sort((a, b) {
+      String orderOf(Map<String, dynamic> c) {
+        final pos = (c['positions'] as List<dynamic>? ?? [])
+            .where((p) => p['list']?['@type'] == 'chatListArchive')
+            .toList();
+        if (pos.isEmpty) return '0';
+        return pos.first['order']?.toString() ?? '0';
+      }
+
+      final String oa = orderOf(a);
+      final String ob = orderOf(b);
+      if (oa.length != ob.length) return ob.length.compareTo(oa.length);
+      return ob.compareTo(oa);
+    });
+    return list;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: tgService,
+      builder: (context, _) {
+        final theme = VolnaThemeManager.instance.current;
+        final List<Map<String, dynamic>> archived = _archivedChats();
+        final textColor = theme.isDark ? Colors.white : Colors.black87;
+        return Scaffold(
+          backgroundColor: theme.scaffoldBg,
+          appBar: AppBar(
+            backgroundColor: theme.isDark
+                ? theme.surfaceBg.withValues(alpha: 0.92)
+                : Colors.white,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            title: Text('Архив',
+                style:
+                    TextStyle(color: textColor, fontWeight: FontWeight.w600)),
+            iconTheme: IconThemeData(color: textColor),
+          ),
+          body: archived.isEmpty
+              ? Center(
+                  child: Text(
+                      'Архив пуст — помещайте чаты в архив долгим нажатием',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          color:
+                              theme.isDark ? Colors.white54 : Colors.black45)))
+              : ListView.builder(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  itemCount: archived.length,
+                  itemBuilder: (context, i) {
+                    final chat = archived[i];
+                    final int chatId = chat['id'] as int;
+                    final String title = chat['title']?.toString() ?? 'Чат';
+                    final avatar = tgService.getFilePath(
+                        chat['photo']?['small'] as Map<String, dynamic>?);
+                    final lastMsg =
+                        chat['last_message'] as Map<String, dynamic>?;
+                    final String preview = _previewOf(lastMsg);
+                    final int? date = lastMsg?['date'] as int?;
+                    String when = '';
+                    if (date != null && date > 0) {
+                      final dt =
+                          DateTime.fromMillisecondsSinceEpoch(date * 1000);
+                      final now = DateTime.now();
+                      when = dt.day == now.day &&
+                              dt.month == now.month &&
+                              dt.year == now.year
+                          ? '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
+                          : '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}';
+                    }
+                    return Container(
+                      margin: const EdgeInsets.symmetric(vertical: 2),
+                      decoration: BoxDecoration(
+                        color: theme.isDark
+                            ? Colors.white.withValues(alpha: 0.045)
+                            : Colors.black.withValues(alpha: 0.035),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: ListTile(
+                        onTap: () => Navigator.push(
+                          context,
+                          CupertinoPageRoute(
+                              builder: (_) => ChatScreen(
+                                  chatId: chatId,
+                                  chatTitle: title,
+                                  avatarPath: avatar)),
+                        ),
+                        leading: CircleAvatar(
+                          radius: 24,
+                          backgroundColor:
+                              theme.secondary.withValues(alpha: 0.25),
+                          backgroundImage:
+                              avatar != null ? FileImage(File(avatar)) : null,
+                          child: avatar == null
+                              ? Text(title.isNotEmpty
+                                  ? title[0].toUpperCase()
+                                  : '?')
+                              : null,
+                        ),
+                        title: Text(title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: textColor,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 15.5)),
+                        subtitle: Text(preview,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: theme.isDark
+                                    ? Colors.white54
+                                    : Colors.black54)),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (when.isNotEmpty)
+                              Text(when,
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: theme.isDark
+                                          ? Colors.white54
+                                          : Colors.black45)),
+                            IconButton(
+                              tooltip: 'Вернуть из архива',
+                              icon: Icon(Icons.unarchive_outlined,
+                                  color: theme.primary),
+                              onPressed: () {
+                                tgService.setChatArchived(chatId, false);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        );
+      },
+    );
+  }
 }
