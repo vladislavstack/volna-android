@@ -713,8 +713,20 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               SliverAppBar(
                 pinned: true,
                 expandedHeight: 330,
-                backgroundColor: theme.scaffoldBg,
+                // Стеклянный бар: полупрозрачный фон, без тени и подсветки
+                backgroundColor: theme.scaffoldBg.withValues(alpha: 0.88),
+                surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
                 automaticallyImplyLeading: false,
+                titleSpacing: 8,
+                title: Text(
+                  widget.chatTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 16.5),
+                ),
                 flexibleSpace:
                     FlexibleSpaceBar(background: _buildHeader(theme)),
               ),
