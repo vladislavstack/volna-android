@@ -95,6 +95,7 @@ class TelegramService extends ChangeNotifier {
   }
 
   final Set<int> _downloadingIds = {};
+  final Map<int, List<Completer<String>>> _fileWaiters = {};
   final Map<String, List<Map<String, dynamic>>> persistentReactions = {};
   final List<Map<String, dynamic>> _offlineQueue = [];
   Completer<Map<String, dynamic>>? _pendingChatCompleter;
@@ -315,6 +316,31 @@ class TelegramService extends ChangeNotifier {
       });
     }
     return null;
+  }
+
+  /// Ждёт скачивания файла (для открытия документов): если уже скачан — путь
+  /// сразу, иначе инициирует загрузку и ждёт updateFile до 3 минут.
+  Future<String?> ensureFileDownloaded(Map<String, dynamic>? fileObj) async {
+    final done = getFilePath(fileObj);
+    if (done != null) return done;
+    if (fileObj == null) return null;
+    final int id = fileObj['id'] ?? 0;
+    if (id <= 0) return null;
+    final completer = Completer<String>();
+    final list = _fileWaiters.putIfAbsent(id, () => []);
+    if (list.length > 20) return null;
+    list.add(completer);
+    getFilePath(fileObj);
+    try {
+      return await completer.future
+          .timeout(const Duration(minutes: 3), onTimeout: () => '');
+    } catch (_) {
+      return null;
+    } finally {
+      final l = _fileWaiters[id];
+      l?.remove(completer);
+      if (l != null && l.isEmpty) _fileWaiters.remove(id);
+    }
   }
 
   void _sortChats() {
@@ -556,6 +582,12 @@ class TelegramService extends ChangeNotifier {
         if (path.isNotEmpty) {
           downloadedFiles[file['id'] ?? 0] = path;
           _downloadingIds.remove(file['id'] ?? 0);
+          final waiters = _fileWaiters.remove(file['id'] ?? 0);
+          if (waiters != null) {
+            for (final w in waiters) {
+              if (!w.isCompleted) w.complete(path);
+            }
+          }
           notifyListeners();
         }
       }
@@ -813,7 +845,18 @@ class TelegramService extends ChangeNotifier {
                     ? 'Голосовое сообщение'
                     : ((cType == 'messageVideoNote' || cType == 'messageVideo')
                         ? 'Видеосообщение'
-                        : 'Вложение')));
+                        : (cType == 'messageDocument'
+                            ? (c?['document']?['file_name']?.toString() ??
+                                'Файл')
+                            : (cType == 'messageAudio'
+                                ? (c?['audio']?['title']?.toString() ??
+                                    c?['audio']?['file_name']?.toString() ??
+                                    'Аудиозапись')
+                                : (cType == 'messageSticker'
+                                    ? '${c?['sticker']?['emoji'] ?? '😊'} Стикер'
+                                    : (cType == 'messageAnimation'
+                                        ? 'GIF-анимация'
+                                        : 'Вложение')))))));
         NotificationService.showNewMessageNotification(
           chatId: cId,
           messageId: msg['id'] as int,
@@ -1477,6 +1520,16 @@ class TelegramService extends ChangeNotifier {
         'photo': {
           '@type': 'inputChatPhotoStatic',
           'photo': {'@type': 'inputFileLocal', 'path': path}
+        },
+      });
+
+  /// Живая аватарка: короткое видео (до 10 секунд).
+  void setProfilePhotoAnimated(String path) => _send({
+        '@type': 'setProfilePhoto',
+        'photo': {
+          '@type': 'inputChatPhotoAnimation',
+          'video': {'@type': 'inputFileLocal', 'path': path},
+          'main_frame_timestamp': 0.0,
         },
       });
 
