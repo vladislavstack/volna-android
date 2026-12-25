@@ -915,7 +915,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                         child: Icon(
                           isRead ? Icons.done_all : Icons.done,
-                          key: ValueKey('chk_${msg['id']}_$isRead'),
+                          key: ValueKey('chk_${m['id']}_$isRead'),
                           size: 14,
                           color: isRead
                               ? theme.primary
