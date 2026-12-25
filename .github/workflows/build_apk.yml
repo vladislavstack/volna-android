@@ -35,8 +35,6 @@ jobs:
           chain = ["2.18.0", "2.23.0", "2.27.0", "2.30.0", "3.5.0"]
           if cur in chain and chain.index(cur) + 1 < len(chain):
               nxt = chain[chain.index(cur) + 1]
-          elif cur not in chain and not cur.startswith("3."):
-              nxt = "2.18.0"
           else:
               parts = cur.split(".")
               nxt = f"{parts[0]}.{int(parts[1]) + 1}.0"
@@ -174,7 +172,7 @@ jobs:
         with:
           tag_name: v${{ env.NEW_VERSION }}
           name: Volna v${{ env.NEW_VERSION }}
-          body: Автоматическая сборка Volna Messenger версии ${{ env.NEW_VERSION }}
+          body: 袗胁褌芯屑邪褌懈褔械褋泻邪褟 褋斜芯褉泻邪 Volna Messenger 胁械褉褋懈懈 ${{ env.NEW_VERSION }}
           files: build/app/outputs/flutter-apk/Volna.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
