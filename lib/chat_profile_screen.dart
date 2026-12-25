@@ -367,7 +367,11 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               child: Icon(Icons.person, color: Colors.white, size: 44),
             )
           else
-            _buildAvatar(theme),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _openAvatarTap,
+              child: _buildAvatar(theme),
+            ),
           const SizedBox(height: 10),
           Text(
             widget.chatTitle,
@@ -418,6 +422,16 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Ссылка: $url')));
     }
+  }
+
+  // Тап по аватару: у человека — все фото профиля, у групп/каналов — медиа
+  void _openAvatarTap() {
+    final int uid = ((_chat?['type']?['user_id'] ?? 0) as int);
+    if (uid > 0) {
+      _openProfilePhotos();
+      return;
+    }
+    setState(() => _tab = 'media');
   }
 
   void _openProfilePhotos() {
@@ -590,9 +604,6 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                   onTap: () => _openProfileLink('https://t.me/$username')),
               Divider(height: 1, color: dividerColor, indent: 60),
             ],
-            _infoRow(theme, Icons.photo_camera_outlined, 'Фото профиля',
-                onTap: _openProfilePhotos),
-            Divider(height: 1, color: dividerColor, indent: 60),
             _infoRow(theme, Icons.photo_library_outlined, 'Медиа',
                 onTap: () => setState(() => _tab = 'media')),
             Divider(height: 1, color: dividerColor, indent: 60),
