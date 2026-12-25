@@ -358,7 +358,9 @@ class _ChatScreenState extends State<ChatScreen> {
             ? (c?['voice_note']?['duration'] ?? 1) as int
             : 1,
         chatId: widget.chatId,
-        messageId: (m is Map) ? ((m['id'] is int) ? m['id'] as int : 0) : 0,
+        messageId: (msg['id'] is int)
+            ? msg['id'] as int
+            : int.tryParse('${msg['id'] ?? ''}') ?? 0,
         kind: 'voice',
         title: 'Голосовое сообщение',
       );
@@ -401,7 +403,9 @@ class _ChatScreenState extends State<ChatScreen> {
         durationSec:
             (aud?['duration'] ?? 1) is int ? (aud?['duration'] ?? 1) as int : 1,
         chatId: widget.chatId,
-        messageId: (m is Map) ? ((m['id'] is int) ? m['id'] as int : 0) : 0,
+        messageId: (msg['id'] is int)
+            ? msg['id'] as int
+            : int.tryParse('${msg['id'] ?? ''}') ?? 0,
         kind: 'audio',
         title: title,
       );
