@@ -21,7 +21,11 @@ class ChatProfileScreen extends StatefulWidget {
   final int chatId;
   final String chatTitle;
   final String? avatarPath;
-  const ChatProfileScreen({super.key, required this.chatId, required this.chatTitle, this.avatarPath});
+  const ChatProfileScreen(
+      {super.key,
+      required this.chatId,
+      required this.chatTitle,
+      this.avatarPath});
 
   @override
   State<ChatProfileScreen> createState() => _ChatProfileScreenState();
@@ -37,7 +41,9 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
 
   String get _typeName => (_chat?['type']?['@type'] ?? '').toString();
   bool get _isPrivate => _typeName == 'chatTypePrivate';
-  bool get _isChannel => _typeName == 'chatTypeSupergroup' && (_chat?['type']?['is_channel'] == true);
+  bool get _isChannel =>
+      _typeName == 'chatTypeSupergroup' &&
+      (_chat?['type']?['is_channel'] == true);
 
   String get _subtitle {
     if (_isPrivate) {
@@ -46,7 +52,8 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     }
     if (_isChannel) {
       final int sgId = (_chat?['type']?['supergroup_id'] ?? 0) as int;
-      final username = tgService.supergroupsCache[sgId]?['username']?.toString() ?? '';
+      final username =
+          tgService.supergroupsCache[sgId]?['username']?.toString() ?? '';
       return username.isEmpty ? 'частный канал' : 'публичный канал';
     }
     return 'группа';
@@ -61,14 +68,21 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     tgService.requestChatAdmins(widget.chatId);
     tgService.requestChatDocuments(widget.chatId);
     tgService.requestChatMedia(widget.chatId);
-    if (_typeName == 'chatTypeSupergroup') tgService.requestSupergroupFull(widget.chatId);
-    if (_isPrivate) tgService.requestUserFullInfo(((_chat?['type']?['user_id'] ?? 0) as int));
+    if (_typeName == 'chatTypeSupergroup')
+      tgService.requestSupergroupFull(widget.chatId);
+    if (_isPrivate)
+      tgService.requestUserFullInfo(((_chat?['type']?['user_id'] ?? 0) as int));
   }
 
   void _openCall(bool video) {
     Navigator.push(
       context,
-      CupertinoPageRoute(builder: (_) => CallScreen(chatId: widget.chatId, title: widget.chatTitle, avatarPath: widget.avatarPath, isVideo: video)),
+      CupertinoPageRoute(
+          builder: (_) => CallScreen(
+              chatId: widget.chatId,
+              title: widget.chatTitle,
+              avatarPath: widget.avatarPath,
+              isVideo: video)),
     );
   }
 
@@ -92,11 +106,15 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final chat = tgService.chats
         .cast<Map<String, dynamic>?>()
         .firstWhere((c) => c?['id'] == lid, orElse: () => null);
-    final avatar = tgService.getFilePath(chat?['photo']?['small'] as Map<String, dynamic>?);
+    final avatar = tgService
+        .getFilePath(chat?['photo']?['small'] as Map<String, dynamic>?);
     Navigator.push(
       context,
       CupertinoPageRoute(
-        builder: (_) => ChatScreen(chatId: lid, chatTitle: chat?['title']?.toString() ?? 'Обсуждение', avatarPath: avatar),
+        builder: (_) => ChatScreen(
+            chatId: lid,
+            chatTitle: chat?['title']?.toString() ?? 'Обсуждение',
+            avatarPath: avatar),
       ),
     );
   }
@@ -123,7 +141,8 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     }
     Navigator.push(
       context,
-      CupertinoPageRoute(builder: (_) => ChannelSettingsScreen(chatId: widget.chatId)),
+      CupertinoPageRoute(
+          builder: (_) => ChannelSettingsScreen(chatId: widget.chatId)),
     );
   }
 
@@ -133,8 +152,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       tgService: tgService,
       chatId: widget.chatId,
       chatTitle: widget.chatTitle,
-      onSearchTap: () => _soon('Поиск доступен в самом чате: откройте его и нажмите лупу'),
-      onWallpaperTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => ChatSettingsScreen())),
+      onSearchTap: () =>
+          _soon('Поиск доступен в самом чате: откройте его и нажмите лупу'),
+      onWallpaperTap: () => Navigator.push(
+          context, CupertinoPageRoute(builder: (_) => ChatSettingsScreen())),
     );
   }
 
@@ -144,10 +165,14 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     }
     final t = _chat?['type'] as Map<String, dynamic>?;
     if (t?['@type'] == 'chatTypeSupergroup') {
-      return tgService.supergroupsCache[(t?['supergroup_id'] ?? 0) as int]?['member_count'] ?? 0;
+      return tgService.supergroupsCache[(t?['supergroup_id'] ?? 0) as int]
+              ?['member_count'] ??
+          0;
     }
     if (t?['@type'] == 'chatTypeBasicGroup') {
-      return tgService.basicGroupsCache[(t?['basic_group_id'] ?? 0) as int]?['member_count'] ?? 0;
+      return tgService.basicGroupsCache[(t?['basic_group_id'] ?? 0) as int]
+              ?['member_count'] ??
+          0;
     }
     return 0;
   }
@@ -156,20 +181,26 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
 
   // ---------- UI ----------
 
-  Widget _circleAction(VolnaThemePreset theme, IconData icon, VoidCallback onTap) {
-    return GestureDetector(
+  Widget _circleAction(
+      VolnaThemePreset theme, IconData icon, VoidCallback onTap) {
+    return TapScale(
+      scale: 0.84,
       onTap: onTap,
       child: Container(
         width: 46,
         height: 46,
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), shape: BoxShape.circle),
+        decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.22),
+            shape: BoxShape.circle),
         child: Icon(icon, color: Colors.white, size: 22),
       ),
     );
   }
 
-  Widget _headerButton(VolnaThemePreset theme, IconData icon, String label, VoidCallback onTap) {
-    return GestureDetector(
+  Widget _headerButton(
+      VolnaThemePreset theme, IconData icon, String label, VoidCallback onTap) {
+    return TapScale(
+      scale: 0.9,
       onTap: onTap,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -185,7 +216,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
           ),
           const SizedBox(height: 6),
           Text(label,
-              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600),
               textAlign: TextAlign.center),
         ],
       ),
@@ -195,70 +229,98 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   List<Widget> _headerButtons() {
     if (_isChannel) {
       return [
-        _headerButton(VolnaThemeManager.instance.current, Icons.wifi_tethering, 'Трансляция',
+        _headerButton(
+            VolnaThemeManager.instance.current,
+            Icons.wifi_tethering,
+            'Трансляция',
             () => _soon('Трансляции Volna появятся в ближайших обновлениях')),
-        _headerButton(VolnaThemeManager.instance.current, _muted ? Icons.notifications_off : Icons.notifications_active,
-            'Звук', _toggleMute),
-        _headerButton(VolnaThemeManager.instance.current, Icons.chat_bubble_outline, 'Обсуждение', _openDiscussion),
-        _headerButton(VolnaThemeManager.instance.current, Icons.add_circle_outline, 'Новая история',
+        _headerButton(
+            VolnaThemeManager.instance.current,
+            _muted ? Icons.notifications_off : Icons.notifications_active,
+            'Звук',
+            _toggleMute),
+        _headerButton(VolnaThemeManager.instance.current,
+            Icons.chat_bubble_outline, 'Обсуждение', _openDiscussion),
+        _headerButton(
+            VolnaThemeManager.instance.current,
+            Icons.add_circle_outline,
+            'Новая история',
             () => _soon('Истории Volna появятся в ближайших обновлениях')),
       ];
     }
     if (_isPrivate) {
       return [
-        _headerButton(VolnaThemeManager.instance.current, Icons.chat_bubble_outline, 'Чат',
-            () => Navigator.pop(context)),
-        _headerButton(VolnaThemeManager.instance.current, _muted ? Icons.notifications_off : Icons.notifications_active,
-            'Звук', _toggleMute),
+        _headerButton(VolnaThemeManager.instance.current,
+            Icons.chat_bubble_outline, 'Чат', () => Navigator.pop(context)),
+        _headerButton(
+            VolnaThemeManager.instance.current,
+            _muted ? Icons.notifications_off : Icons.notifications_active,
+            'Звук',
+            _toggleMute),
         _headerButton(VolnaThemeManager.instance.current, Icons.call, 'Звонок',
             () => _openCall(false)),
-        _headerButton(VolnaThemeManager.instance.current, Icons.videocam_outlined, 'Видео',
-            () => _openCall(true)),
+        _headerButton(VolnaThemeManager.instance.current,
+            Icons.videocam_outlined, 'Видео', () => _openCall(true)),
       ];
     }
     return [
       _headerButton(VolnaThemeManager.instance.current, Icons.call, 'Звонок',
           () => _openCall(false)),
-      _headerButton(VolnaThemeManager.instance.current, _muted ? Icons.notifications_off : Icons.notifications_active,
-          'Звук', _toggleMute),
-      _headerButton(VolnaThemeManager.instance.current, Icons.search, 'Поиск',
-          () => _soon('Поиск доступен в самом чате: откройте его и нажмите лупу')),
-      _headerButton(VolnaThemeManager.instance.current, Icons.more_horiz, 'Меню', _openMenu),
+      _headerButton(
+          VolnaThemeManager.instance.current,
+          _muted ? Icons.notifications_off : Icons.notifications_active,
+          'Звук',
+          _toggleMute),
+      _headerButton(
+          VolnaThemeManager.instance.current,
+          Icons.search,
+          'Поиск',
+          () => _soon(
+              'Поиск доступен в самом чате: откройте его и нажмите лупу')),
+      _headerButton(VolnaThemeManager.instance.current, Icons.more_horiz,
+          'Меню', _openMenu),
     ];
   }
 
   Widget _buildAvatar(VolnaThemePreset theme) {
-    final path = widget.avatarPath ?? tgService.getFilePath(_chat?['photo']?['small'] as Map<String, dynamic>?);
+    final path = widget.avatarPath ??
+        tgService
+            .getFilePath(_chat?['photo']?['small'] as Map<String, dynamic>?);
     return Hero(
       tag: 'avatar_${widget.chatId}',
       child: Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.9), shape: BoxShape.circle),
-      child: path != null
-          ? ClipOval(
-              child: Image.file(
-                File(path),
-                width: 116,
-                height: 116,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => CircleAvatar(
-                  radius: 58,
-                  backgroundColor: theme.primary.withValues(alpha: 0.4),
-                  child: Text(
-                    widget.chatTitle.isNotEmpty ? widget.chatTitle[0].toUpperCase() : '?',
-                    style: const TextStyle(fontSize: 40, color: Colors.white),
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.9), shape: BoxShape.circle),
+        child: path != null
+            ? ClipOval(
+                child: Image.file(
+                  File(path),
+                  width: 116,
+                  height: 116,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => CircleAvatar(
+                    radius: 58,
+                    backgroundColor: theme.primary.withValues(alpha: 0.4),
+                    child: Text(
+                      widget.chatTitle.isNotEmpty
+                          ? widget.chatTitle[0].toUpperCase()
+                          : '?',
+                      style: const TextStyle(fontSize: 40, color: Colors.white),
+                    ),
                   ),
                 ),
+              )
+            : CircleAvatar(
+                radius: 58,
+                backgroundColor: theme.primary.withValues(alpha: 0.4),
+                child: Text(
+                  widget.chatTitle.isNotEmpty
+                      ? widget.chatTitle[0].toUpperCase()
+                      : '?',
+                  style: const TextStyle(fontSize: 40, color: Colors.white),
+                ),
               ),
-            )
-          : CircleAvatar(
-              radius: 58,
-              backgroundColor: theme.primary.withValues(alpha: 0.4),
-              child: Text(
-                widget.chatTitle.isNotEmpty ? widget.chatTitle[0].toUpperCase() : '?',
-                style: const TextStyle(fontSize: 40, color: Colors.white),
-              ),
-            ),
       ),
     );
   }
@@ -277,13 +339,15 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
           ],
         ),
       ),
-      padding: EdgeInsets.fromLTRB(10, MediaQuery.of(context).padding.top + 6, 10, 16),
+      padding: EdgeInsets.fromLTRB(
+          10, MediaQuery.of(context).padding.top + 6, 10, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             children: [
-              _circleAction(theme, Icons.arrow_back, () => Navigator.pop(context)),
+              _circleAction(
+                  theme, Icons.arrow_back, () => Navigator.pop(context)),
               const Spacer(),
               _circleAction(theme, Icons.edit_outlined, _openSettings),
               const SizedBox(width: 8),
@@ -297,10 +361,13 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
             widget.chatTitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+            style: const TextStyle(
+                color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 3),
-          Text(_subtitle, style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 14)),
+          Text(_subtitle,
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.8), fontSize: 14)),
           const SizedBox(height: 14),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -318,7 +385,8 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     return ListTile(
       leading: Icon(icon, color: iconColor),
       title: Text(title, style: TextStyle(color: textColor, fontSize: 15.5)),
-      trailing: trailing ?? (onTap != null ? const Icon(Icons.chevron_right, size: 22) : null),
+      trailing: trailing ??
+          (onTap != null ? const Icon(Icons.chevron_right, size: 22) : null),
       onTap: onTap,
     );
   }
@@ -338,7 +406,21 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         final int mon = (bd['month'] ?? 0) as int;
         final int year = (bd['year'] ?? 0) as int;
         if (day > 0 && mon > 0 && year > 0) {
-          const months = ['', 'янв.', 'февр.', 'марта', 'апр.', 'мая', 'июня', 'июля', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
+          const months = [
+            '',
+            'янв.',
+            'февр.',
+            'марта',
+            'апр.',
+            'мая',
+            'июня',
+            'июля',
+            'авг.',
+            'сент.',
+            'окт.',
+            'нояб.',
+            'дек.'
+          ];
           bdText = '$day ${months[mon]} $year';
         }
       }
@@ -348,12 +430,16 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         decoration: BoxDecoration(
           color: cardColor,
           borderRadius: BorderRadius.circular(24),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 10)],
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withValues(alpha: 0.06), blurRadius: 10)
+          ],
         ),
         child: Column(
           children: [
             if (phone.isNotEmpty) ...[
-              _infoRow(theme, Icons.phone_outlined, phone.startsWith('+') ? phone : '+$phone'),
+              _infoRow(theme, Icons.phone_outlined,
+                  phone.startsWith('+') ? phone : '+$phone'),
               Divider(height: 1, color: dividerColor, indent: 60),
             ],
             if (bio.isNotEmpty) ...[
@@ -376,28 +462,45 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final int count = _memberCount();
     final int admins = _adminCount();
     final String peopleLabel = _isChannel ? 'Подписчики' : 'Участники';
-    final String settingsLabel = _isChannel ? 'Настройки канала' : 'Настройки группы';
+    final String settingsLabel =
+        _isChannel ? 'Настройки канала' : 'Настройки группы';
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: BorderRadius.circular(24),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 10)],
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 10)
+        ],
       ),
       child: Column(
         children: [
           _infoRow(theme, Icons.people_outline, peopleLabel,
               trailing: count > 0
-                  ? Text('$count', style: TextStyle(color: theme.primary, fontSize: 15, fontWeight: FontWeight.w600))
+                  ? Text('$count',
+                      style: TextStyle(
+                          color: theme.primary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600))
                   : null,
               onTap: () => _openMembers(false)),
-          Divider(height: 1, color: theme.isDark ? Colors.white12 : Colors.black12, indent: 60),
+          Divider(
+              height: 1,
+              color: theme.isDark ? Colors.white12 : Colors.black12,
+              indent: 60),
           _infoRow(theme, Icons.shield_outlined, 'Администраторы',
               trailing: admins > 0
-                  ? Text('$admins', style: TextStyle(color: theme.primary, fontSize: 15, fontWeight: FontWeight.w600))
+                  ? Text('$admins',
+                      style: TextStyle(
+                          color: theme.primary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600))
                   : null,
               onTap: () => _openMembers(true)),
-          Divider(height: 1, color: theme.isDark ? Colors.white12 : Colors.black12, indent: 60),
+          Divider(
+              height: 1,
+              color: theme.isDark ? Colors.white12 : Colors.black12,
+              indent: 60),
           _infoRow(theme, Icons.tune, settingsLabel, onTap: _openSettings),
         ],
       ),
@@ -415,13 +518,17 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
         decoration: BoxDecoration(
-          color: active ? theme.primary.withValues(alpha: 0.15) : Colors.transparent,
+          color: active
+              ? theme.primary.withValues(alpha: 0.15)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: active ? theme.primary : (theme.isDark ? Colors.white54 : Colors.black54),
+            color: active
+                ? theme.primary
+                : (theme.isDark ? Colors.white54 : Colors.black54),
             fontWeight: active ? FontWeight.bold : FontWeight.normal,
             fontSize: 14,
           ),
@@ -439,7 +546,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
           decoration: BoxDecoration(
             color: theme.isDark ? theme.surfaceBg : Colors.white,
             borderRadius: BorderRadius.circular(24),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 8)],
+            boxShadow: [
+              BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06), blurRadius: 8)
+            ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -471,7 +581,9 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     if (files.isEmpty) {
       return Center(
         child: Text('Пока нет файлов',
-            style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black45, fontSize: 15)),
+            style: TextStyle(
+                color: theme.isDark ? Colors.white54 : Colors.black45,
+                fontSize: 15)),
       );
     }
     return ListView.separated(
@@ -483,7 +595,8 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         final doc = msg['content']?['document'] as Map<String, dynamic>?;
         final String name = doc?['file_name']?.toString() ?? 'Файл';
         final int size = (doc?['file']?['size'] ?? 0) as int;
-        final path = tgService.getFilePath(doc?['file'] as Map<String, dynamic>?);
+        final path =
+            tgService.getFilePath(doc?['file'] as Map<String, dynamic>?);
         return Container(
           decoration: BoxDecoration(
             color: theme.isDark ? theme.surfaceBg : Colors.white,
@@ -493,14 +606,25 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
             leading: Container(
               width: 46,
               height: 46,
-              decoration: BoxDecoration(color: const Color(0xFF34C759).withValues(alpha: 0.2), borderRadius: BorderRadius.circular(12)),
-              child: const Icon(Icons.insert_drive_file_rounded, color: Color(0xFF34C759)),
+              decoration: BoxDecoration(
+                  color: const Color(0xFF34C759).withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(12)),
+              child: const Icon(Icons.insert_drive_file_rounded,
+                  color: Color(0xFF34C759)),
             ),
-            title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: theme.isDark ? Colors.white : Colors.black87, fontWeight: FontWeight.w600)),
-            subtitle: Text('${_fmtSize(size)}, ${_fmtDate(msg['date'] as int?)}',
-                style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black45, fontSize: 12.5)),
-            trailing: Icon(path != null ? Icons.download_done : Icons.download, color: theme.primary),
+            title: Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: theme.isDark ? Colors.white : Colors.black87,
+                    fontWeight: FontWeight.w600)),
+            subtitle: Text(
+                '${_fmtSize(size)}, ${_fmtDate(msg['date'] as int?)}',
+                style: TextStyle(
+                    color: theme.isDark ? Colors.white54 : Colors.black45,
+                    fontSize: 12.5)),
+            trailing: Icon(path != null ? Icons.download_done : Icons.download,
+                color: theme.primary),
             onTap: () {
               if (path != null) {
                 _soon('Файл уже скачан: $name');
@@ -520,7 +644,9 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     if (media.isEmpty) {
       return Center(
         child: Text('Пока нет медиа',
-            style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black45, fontSize: 15)),
+            style: TextStyle(
+                color: theme.isDark ? Colors.white54 : Colors.black45,
+                fontSize: 15)),
       );
     }
     return GridView.builder(
@@ -536,14 +662,22 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         final kind = c?['@type']?.toString() ?? '';
         if (kind == 'messagePhoto') {
           final sizes = c?['photo']?['sizes'] as List<dynamic>? ?? [];
-          final path = sizes.isNotEmpty ? tgService.getFilePath(sizes.last['photo'] as Map<String, dynamic>?) : null;
+          final path = sizes.isNotEmpty
+              ? tgService
+                  .getFilePath(sizes.last['photo'] as Map<String, dynamic>?)
+              : null;
           return GestureDetector(
             onTap: path != null
-                ? () => Navigator.push(context, CupertinoPageRoute(builder: (_) => ProfileImageViewer(imagePath: path)))
+                ? () => Navigator.push(
+                    context,
+                    CupertinoPageRoute(
+                        builder: (_) => ProfileImageViewer(imagePath: path)))
                 : null,
             child: path != null
                 ? Image.file(File(path), fit: BoxFit.cover)
-                : Center(child: CircularProgressIndicator(strokeWidth: 2, color: theme.primary)),
+                : Center(
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: theme.primary)),
           );
         }
         final Map<String, dynamic>? vid = kind == 'messageVideo'
@@ -555,8 +689,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.play_circle_fill, color: Colors.white70, size: 30),
-              Text('$dur с', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              const Icon(Icons.play_circle_fill,
+                  color: Colors.white70, size: 30),
+              Text('$dur с',
+                  style: const TextStyle(color: Colors.white70, fontSize: 11)),
             ],
           ),
         );
@@ -579,14 +715,18 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                 expandedHeight: 330,
                 backgroundColor: theme.scaffoldBg,
                 automaticallyImplyLeading: false,
-                flexibleSpace: FlexibleSpaceBar(background: _buildHeader(theme)),
+                flexibleSpace:
+                    FlexibleSpaceBar(background: _buildHeader(theme)),
               ),
             ],
             body: Column(
               children: [
                 _buildTabBar(theme),
                 _buildInfoCard(theme),
-                Expanded(child: _tab == 'files' ? _buildFilesList(theme) : _buildMediaGrid(theme)),
+                Expanded(
+                    child: _tab == 'files'
+                        ? _buildFilesList(theme)
+                        : _buildMediaGrid(theme)),
               ],
             ),
           ),
@@ -601,7 +741,11 @@ class MemberListScreen extends StatefulWidget {
   final int chatId;
   final bool adminOnly;
   final String title;
-  const MemberListScreen({super.key, required this.chatId, required this.title, this.adminOnly = false});
+  const MemberListScreen(
+      {super.key,
+      required this.chatId,
+      required this.title,
+      this.adminOnly = false});
 
   @override
   State<MemberListScreen> createState() => _MemberListScreenState();
@@ -632,9 +776,9 @@ class _MemberListScreenState extends State<MemberListScreen> {
       return tgService.getUserName((sender?['user_id'] ?? 0) as int);
     }
     if (sender?['@type'] == 'messageSenderChat') {
-      final sChat = tgService.chats
-          .cast<Map<String, dynamic>?>()
-          .firstWhere((c) => c?['id'] == sender?['chat_id'], orElse: () => null);
+      final sChat = tgService.chats.cast<Map<String, dynamic>?>().firstWhere(
+          (c) => c?['id'] == sender?['chat_id'],
+          orElse: () => null);
       return sChat?['title']?.toString() ?? 'Чат';
     }
     return 'Неизвестно';
@@ -644,7 +788,9 @@ class _MemberListScreenState extends State<MemberListScreen> {
     final sender = m['member_id'] as Map<String, dynamic>?;
     if (sender?['@type'] != 'messageSenderUser') return '';
     final u = tgService.usersCache[(sender?['user_id'] ?? 0) as int];
-    return tgService.getFilePath(u?['profile_photo']?['small'] as Map<String, dynamic>?) ?? '';
+    return tgService.getFilePath(
+            u?['profile_photo']?['small'] as Map<String, dynamic>?) ??
+        '';
   }
 
   String _memberRole(Map<String, dynamic> m) {
@@ -665,22 +811,29 @@ class _MemberListScreenState extends State<MemberListScreen> {
       listenable: tgService,
       builder: (context, _) {
         final theme = VolnaThemeManager.instance.current;
-        final all = (widget.adminOnly ? tgService.adminsCache[widget.chatId] : tgService.membersCache[widget.chatId]) ?? [];
+        final all = (widget.adminOnly
+                ? tgService.adminsCache[widget.chatId]
+                : tgService.membersCache[widget.chatId]) ??
+            [];
         final query = _searchCtrl.text.trim().toLowerCase();
         final list = query.isEmpty
             ? all
-            : all.where((m) => _memberName(m).toLowerCase().contains(query)).toList();
+            : all
+                .where((m) => _memberName(m).toLowerCase().contains(query))
+                .toList();
         return Scaffold(
           backgroundColor: theme.scaffoldBg,
           appBar: AppBar(title: Text(widget.title)),
           body: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                 child: TextField(
                   controller: _searchCtrl,
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(hintText: 'Поиск', prefixIcon: Icon(Icons.search)),
+                  decoration: const InputDecoration(
+                      hintText: 'Поиск', prefixIcon: Icon(Icons.search)),
                 ),
               ),
               Expanded(
@@ -696,20 +849,33 @@ class _MemberListScreenState extends State<MemberListScreen> {
                           return ListTile(
                             leading: avatarPath.isNotEmpty
                                 ? CircleAvatar(
-                                    backgroundImage: FileImage(File(avatarPath)),
+                                    backgroundImage:
+                                        FileImage(File(avatarPath)),
                                     onBackgroundImageError: (_, __) {},
                                   )
                                 : CircleAvatar(
-                                    backgroundColor: theme.primary.withValues(alpha: 0.25),
+                                    backgroundColor:
+                                        theme.primary.withValues(alpha: 0.25),
                                     child: Text(
-                                      _memberName(m).isNotEmpty ? _memberName(m)[0].toUpperCase() : '?',
-                                      style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold),
+                                      _memberName(m).isNotEmpty
+                                          ? _memberName(m)[0].toUpperCase()
+                                          : '?',
+                                      style: TextStyle(
+                                          color: theme.primary,
+                                          fontWeight: FontWeight.bold),
                                     ),
                                   ),
                             title: Text(_memberName(m),
-                                style: TextStyle(color: theme.isDark ? Colors.white : Colors.black87)),
+                                style: TextStyle(
+                                    color: theme.isDark
+                                        ? Colors.white
+                                        : Colors.black87)),
                             subtitle: Text(_memberRole(m),
-                                style: TextStyle(color: theme.isDark ? Colors.white54 : Colors.black45, fontSize: 12.5)),
+                                style: TextStyle(
+                                    color: theme.isDark
+                                        ? Colors.white54
+                                        : Colors.black45,
+                                    fontSize: 12.5)),
                           );
                         },
                       ),
@@ -756,14 +922,19 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
-        content: TextField(controller: ctrl, maxLines: title == 'Описание' ? 4 : 1, autofocus: true),
+        content: TextField(
+            controller: ctrl,
+            maxLines: title == 'Описание' ? 4 : 1,
+            autofocus: true),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);
               onSave(ctrl.text);
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Сохранено')));
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('Сохранено')));
               setState(() {});
             },
             child: const Text('Сохранить'),
@@ -782,7 +953,9 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
         final textColor = theme.isDark ? Colors.white : Colors.black87;
         return Scaffold(
           backgroundColor: theme.scaffoldBg,
-          appBar: AppBar(title: Text(_isChannel ? 'Настройки канала' : 'Настройки группы')),
+          appBar: AppBar(
+              title:
+                  Text(_isChannel ? 'Настройки канала' : 'Настройки группы')),
           body: ListView(
             padding: const EdgeInsets.all(14),
             children: [
@@ -794,15 +967,23 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
                 child: Column(
                   children: [
                     ListTile(
-                      title: Text('Название', style: TextStyle(color: textColor)),
+                      title:
+                          Text('Название', style: TextStyle(color: textColor)),
                       trailing: Text(_chat?['title']?.toString() ?? '',
-                          style: TextStyle(color: theme.primary), overflow: TextOverflow.ellipsis),
-                      onTap: () => _editField('Название', _chat?['title']?.toString() ?? '',
+                          style: TextStyle(color: theme.primary),
+                          overflow: TextOverflow.ellipsis),
+                      onTap: () => _editField(
+                          'Название',
+                          _chat?['title']?.toString() ?? '',
                           (v) => tgService.setChatTitle(widget.chatId, v)),
                     ),
-                    Divider(height: 1, color: theme.isDark ? Colors.white12 : Colors.black12, indent: 60),
+                    Divider(
+                        height: 1,
+                        color: theme.isDark ? Colors.white12 : Colors.black12,
+                        indent: 60),
                     ListTile(
-                      title: Text('Описание', style: TextStyle(color: textColor)),
+                      title:
+                          Text('Описание', style: TextStyle(color: textColor)),
                       subtitle: Text(
                         (tdPlainText(_chat?['description'])).isEmpty
                             ? 'Добавить описание'
@@ -811,12 +992,19 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: theme.primary, fontSize: 12.5),
                       ),
-                      onTap: () => _editField('Описание', tdPlainText(_chat?['description']),
-                          (v) => tgService.setChatDescription(widget.chatId, v)),
+                      onTap: () => _editField(
+                          'Описание',
+                          tdPlainText(_chat?['description']),
+                          (v) =>
+                              tgService.setChatDescription(widget.chatId, v)),
                     ),
-                    Divider(height: 1, color: theme.isDark ? Colors.white12 : Colors.black12, indent: 60),
+                    Divider(
+                        height: 1,
+                        color: theme.isDark ? Colors.white12 : Colors.black12,
+                        indent: 60),
                     SwitchListTile(
-                      title: Text('Уведомления', style: TextStyle(color: textColor)),
+                      title: Text('Уведомления',
+                          style: TextStyle(color: textColor)),
                       value: !_muted,
                       activeColor: theme.primary,
                       onChanged: (v) {
@@ -824,10 +1012,14 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
                         tgService.toggleChatMute(widget.chatId, !v);
                       },
                     ),
-                    Divider(height: 1, color: theme.isDark ? Colors.white12 : Colors.black12, indent: 60),
+                    Divider(
+                        height: 1,
+                        color: theme.isDark ? Colors.white12 : Colors.black12,
+                        indent: 60),
                     ListTile(
                       title: Text('Тип', style: TextStyle(color: textColor)),
-                      trailing: Text(_isChannel ? 'Канал' : 'Группа', style: TextStyle(color: theme.primary)),
+                      trailing: Text(_isChannel ? 'Канал' : 'Группа',
+                          style: TextStyle(color: theme.primary)),
                     ),
                   ],
                 ),
@@ -837,7 +1029,9 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
                   'Изменения сохраняются на сервере сразу после подтверждения.',
-                  style: TextStyle(color: theme.isDark ? Colors.white38 : Colors.black38, fontSize: 12.5),
+                  style: TextStyle(
+                      color: theme.isDark ? Colors.white38 : Colors.black38,
+                      fontSize: 12.5),
                 ),
               ),
             ],
@@ -857,8 +1051,11 @@ class ProfileImageViewer extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Colors.white)),
-      body: Center(child: InteractiveViewer(child: Image.file(File(imagePath)))),
+      appBar: AppBar(
+          backgroundColor: Colors.black,
+          iconTheme: const IconThemeData(color: Colors.white)),
+      body:
+          Center(child: InteractiveViewer(child: Image.file(File(imagePath)))),
     );
   }
 }
