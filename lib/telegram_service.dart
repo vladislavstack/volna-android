@@ -106,6 +106,12 @@ class TelegramService extends ChangeNotifier {
   Map<String, int>? _pendingSaved;
   // Серверный поиск по чату
   List<Map<String, dynamic>> searchResults = [];
+  // Чёрный список: чаты, которые Я заблокировал (по updateChatBlockList)
+  final Set<int> blockedChatIds = {};
+  // Чаты, где МЕНЯ заблокировали (из ошибки USER_IS_BLOCKED при отправке)
+  final Set<int> blockedByPeerChatIds = {};
+  // Фото профиля других пользователей: userId -> список chatPhoto
+  final Map<int, List<Map<String, dynamic>>> profilePhotosCache = {};
   // Закреплённые и архивные чаты (локальный флаг + серверный вызов)
   final Set<int> pinnedChatIds = {};
   final Set<int> archivedChatIds = {};
@@ -240,6 +246,8 @@ class TelegramService extends ChangeNotifier {
     final typeName = type?['@type']?.toString() ?? '';
     if (typeName == 'chatTypePrivate') {
       final int userId = type?['user_id'] ?? 0;
+      // Если юзер заблокировал нас: статус всегда «был(а) давно»
+      if (blockedByPeerChatIds.contains(chat['id'])) return 'был(а) давно';
       final user = usersCache[userId];
       if (user == null) {
         if (userId > 0 && !_requestedUsers.contains(userId)) {
@@ -385,7 +393,7 @@ class TelegramService extends ChangeNotifier {
           'api_hash': apiHash,
           'system_language_code': 'ru',
           'device_model': io.Platform.operatingSystem,
-          'application_version': '4.2.0',
+          'application_version': '3.117.0',
         });
       } else if (stType == 'authorizationStateWaitPhoneNumber') {
         authState = 'wait_phone';
@@ -575,6 +583,10 @@ class TelegramService extends ChangeNotifier {
           _send({'@type': 'getSupergroup', 'supergroup_id': sgId});
         }
       }
+      if ((chat['positions'] as List<dynamic>? ?? [])
+          .any((p) => p['list']?['@type'] == 'chatListArchive')) {
+        archivedChatIds.add(chatId);
+      }
       final idx = chats.indexWhere((c) => c['id'] == chatId);
       if (idx >= 0) {
         chats[idx] = chat;
@@ -602,6 +614,12 @@ class TelegramService extends ChangeNotifier {
             p['list']?['chat_folder_id'] == newPos['list']?['chat_folder_id']);
         if ((newPos['order']?.toString() ?? '0') != '0') {
           existing.add(newPos);
+          // Чат ушёл в архив / вернулся из архива
+          if (newPos['list']?['@type'] == 'chatListArchive') {
+            archivedChatIds.add(u['chat_id'] as int);
+          } else if (newPos['list']?['@type'] == 'chatListMain') {
+            archivedChatIds.remove(u['chat_id'] as int);
+          }
         }
         chats[idx]['positions'] = existing;
         _sortChats();
@@ -683,6 +701,26 @@ class TelegramService extends ChangeNotifier {
         'avatar': getFilePath(u['photo']?['small'])
       });
       _pendingChatCompleter = null;
+    } else if (type == 'updateChatBlockList') {
+      final int cId = (u['chat_id'] ?? 0) as int;
+      final bl = u['block_list'] as Map<String, dynamic>?;
+      if (bl?['@type'] == 'blockListMain') {
+        blockedChatIds.add(cId);
+      } else {
+        blockedChatIds.remove(cId);
+      }
+      notifyListeners();
+    } else if (type == 'chatPhotos') {
+      final String extra = u['@extra']?.toString() ?? '';
+      if (extra.startsWith('pphot_')) {
+        final int uId = int.tryParse(extra.substring(6)) ?? 0;
+        if (uId > 0) {
+          profilePhotosCache[uId] = (u['photos'] as List<dynamic>? ?? [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+          notifyListeners();
+        }
+      }
     } else if (type == 'updateChatReadOutbox') {
       lastReadOutboxIds[u['chat_id'] as int] =
           u['last_read_outbox_message_id'] as int;
@@ -875,7 +913,11 @@ class TelegramService extends ChangeNotifier {
     } else if (type == 'error') {
       _loadingMoreChats = false;
       final msg = u['message']?.toString() ?? '';
-      if (authState != 'ready' && msg == 'Unauthorized') {
+      if (msg.contains('USER_IS_BLOCKED') && activeChatId != null) {
+        // Меня заблокировали: чат показывает баннер вместо поля ввода
+        blockedByPeerChatIds.add(activeChatId!);
+        notifyListeners();
+      } else if (authState != 'ready' && msg == 'Unauthorized') {
         // Шум от запросов, ушедших до завершения входа, не показываем.
       } else if (msg.contains("Can't lock file") && _lockRetries < 5) {
         // База занята другим экземпляром ядра: закрываем текущего клиента
@@ -1642,6 +1684,80 @@ class TelegramService extends ChangeNotifier {
           'use_default_disable_mention_notifications': true,
         },
       });
+
+  // ===== Блокировка пользователя (чёрный список) =====
+  void setMessageSenderBlocked(int userId, bool blocked) {
+    _send({
+      '@type': 'setMessageSenderBlockList',
+      'message_sender': {'@type': 'messageSenderUser', 'user_id': userId},
+      'block_list': blocked ? {'@type': 'blockListMain'} : null,
+    });
+  }
+
+  // ===== Контакты: редактировать / удалить =====
+  void editContact(
+      String firstName, String lastName, String phone, int userId) {
+    _send({
+      '@type': 'addContact',
+      'contact': {
+        '@type': 'contact',
+        'phone_number': phone.startsWith('+') ? phone : '+$phone',
+        'first_name': firstName,
+        'last_name': lastName,
+        'vcard': '',
+        'user_id': userId
+      },
+      'share_phone_number': false
+    });
+  }
+
+  void removeContact(int userId) {
+    _send({
+      '@type': 'removeContacts',
+      'user_ids': [userId]
+    });
+  }
+
+  // ===== Фото профиля пользователя =====
+  void requestUserProfilePhotos(int userId) {
+    if (userId <= 0) return;
+    if (profilePhotosCache.containsKey(userId)) {
+      notifyListeners();
+      return;
+    }
+    _send({
+      '@type': 'getUserProfilePhotos',
+      'user_id': userId,
+      'offset': 0,
+      'limit': 30,
+      '@extra': 'pphot_$userId'
+    });
+  }
+
+  // ===== Альбом фотографий (группировка в одном сообщении) =====
+  void sendPhotoAlbum(int chatId, List<String> paths, String caption) {
+    if (paths.isEmpty) return;
+    if (paths.length == 1) {
+      sendPhotoMessage(chatId, paths.first, caption);
+      return;
+    }
+    _send({
+      '@type': 'sendMessageAlbum',
+      'chat_id': chatId,
+      'message_thread_id': 0,
+      'input_message_contents': [
+        for (final p in paths)
+          {
+            '@type': 'inputMessagePhoto',
+            'photo': {'@type': 'inputFileLocal', 'path': p},
+            'caption': {
+              '@type': 'formattedText',
+              'text': p == paths.first ? caption : ''
+            },
+          }
+      ]
+    });
+  }
 
   void setChatArchived(int chatId, bool archived) {
     if (archived) {
