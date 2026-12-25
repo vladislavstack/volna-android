@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'package:path_provider/path_provider.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:crypto/crypto.dart';
 import 'dart:convert';
@@ -21,6 +22,85 @@ final TelegramService tgService = TelegramService();
 
 // Управление скрытием нижнего бара при скролле списка чатов
 final ValueNotifier<bool> hideNavNotifier = ValueNotifier<bool>(false);
+
+/// Глобальный мини-плеер: голосовые и музыка.
+/// Один общий AudioPlayer: играет в баннере поверх чат-листа и чата.
+class GlobalPlayback extends ChangeNotifier {
+  GlobalPlayback._();
+  static final GlobalPlayback instance = GlobalPlayback._();
+
+  AudioPlayer? _player;
+  String? currentPath;
+  int? chatId;
+  int? messageId;
+  String kind = '';
+  String title = '';
+  Duration position = Duration.zero;
+  Duration total = Duration.zero;
+  bool playing = false;
+
+  Future<void> play(String path,
+      {required int chatId,
+      required int messageId,
+      required String kind,
+      required String title}) async {
+    if (currentPath == path) {
+      await toggle();
+      return;
+    }
+    final player = AudioPlayer();
+    currentPath = path;
+    this.chatId = chatId;
+    this.messageId = messageId;
+    this.kind = kind;
+    this.title = title;
+    playing = true;
+    position = Duration.zero;
+    total = Duration.zero;
+    notifyListeners();
+    player.onPlayerStateChanged.listen((st) {
+      playing = st == PlayerState.playing;
+      notifyListeners();
+    });
+    player.onDurationChanged.listen((d) {
+      total = d;
+      notifyListeners();
+    });
+    player.onPositionChanged.listen((pos) {
+      position = pos;
+      notifyListeners();
+    });
+    player.onPlayerComplete.listen((_) {
+      position = total;
+      playing = false;
+      notifyListeners();
+    });
+    _player = player;
+    await player.play(DeviceFileSource(path));
+  }
+
+  Future<void> toggle() async {
+    final player = _player;
+    if (player == null) return;
+    if (playing) {
+      await player.pause();
+    } else {
+      await player.resume();
+    }
+    playing = !playing;
+    notifyListeners();
+  }
+
+  Future<void> stop() async {
+    await _player?.stop();
+    _player = null;
+    currentPath = null;
+    playing = false;
+    position = Duration.zero;
+    total = Duration.zero;
+    notifyListeners();
+  }
+}
 
 void main() {
   runZonedGuarded(() {
@@ -457,6 +537,51 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 }
 
 class ChatsTab extends StatelessWidget {
+  Widget _channelsBanner(BuildContext context, dynamic theme) {
+    final int channels =
+        tgService.chats.where((c) => c['type']?['is_channel'] == true).length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+      child: TapScale(
+        scale: 0.97,
+        onTap: () => Navigator.push(
+            context, CupertinoPageRoute(builder: (_) => ChannelsScreen())),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: theme.isDark
+                ? Colors.white.withValues(alpha: 0.045)
+                : Colors.black.withValues(alpha: 0.035),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.campaign_outlined,
+                  size: 20,
+                  color: theme.isDark ? Colors.white70 : Colors.black54),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text('Каналы',
+                    style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: theme.isDark ? Colors.white : Colors.black87)),
+              ),
+              Text('$channels',
+                  style: TextStyle(
+                      fontSize: 13,
+                      color: theme.isDark ? Colors.white54 : Colors.black45)),
+              const SizedBox(width: 6),
+              Icon(Icons.chevron_right,
+                  size: 20,
+                  color: theme.isDark ? Colors.white54 : Colors.black45),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _archiveBanner(BuildContext context, dynamic theme) {
     final archived = tgService.archivedChatIds.length;
     return Padding(
@@ -912,6 +1037,10 @@ class ChatsTab extends StatelessWidget {
             ),
           if (tgService.archivedChatIds.isNotEmpty)
             _archiveBanner(context, theme),
+          if (tgService.chats.any((c) => c['type']?['is_channel'] == true))
+            _channelsBanner(context, theme),
+          if (GlobalPlayback.instance.currentPath != null)
+            PlaybackBanner(compact: true),
           Expanded(
             child: RefreshIndicator(
               color: theme.primary,
@@ -2059,6 +2188,225 @@ class ArchiveScreen extends StatelessWidget {
                             ),
                           ],
                         ),
+                      ),
+                    );
+                  },
+                ),
+        );
+      },
+    );
+  }
+}
+
+/// Мини-плеер-баннер: голосовые и музыка поверх интерфейса.
+class PlaybackBanner extends StatelessWidget {
+  final bool compact;
+  const PlaybackBanner({super.key, this.compact = false});
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    return '${d.inMinutes}:$m';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: GlobalPlayback.instance,
+      builder: (context, _) {
+        final gp = GlobalPlayback.instance;
+        final path = gp.currentPath;
+        if (path == null) return const SizedBox.shrink();
+        final theme = VolnaThemeManager.instance.current;
+        final bg = theme.isDark ? theme.surfaceBg : Colors.white;
+        final textColor = theme.isDark ? Colors.white : Colors.black87;
+        final isVoice = gp.kind == 'voice';
+        final frac = gp.total.inMilliseconds > 0
+            ? (gp.position.inMilliseconds / gp.total.inMilliseconds)
+                .clamp(0.0, 1.0)
+            : 0.0;
+        return Container(
+          margin: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: theme.primary.withValues(alpha: 0.35)),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: theme.primary.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      isVoice ? Icons.graphic_eq : Icons.music_note,
+                      color: theme.primary,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(gp.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: textColor)),
+                        const SizedBox(height: 3),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: LinearProgressIndicator(
+                            value: frac,
+                            minHeight: 3,
+                            backgroundColor:
+                                theme.isDark ? Colors.white12 : Colors.black12,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(theme.primary),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(_fmt(gp.position),
+                      style: TextStyle(
+                          fontSize: 11,
+                          color:
+                              theme.isDark ? Colors.white54 : Colors.black45)),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(gp.playing
+                        ? Icons.pause_circle_filled
+                        : Icons.play_circle_fill),
+                    color: theme.primary,
+                    onPressed: () => GlobalPlayback.instance.toggle(),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 18),
+                    color: theme.isDark ? Colors.white54 : Colors.black45,
+                    onPressed: () => GlobalPlayback.instance.stop(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Экран «Каналы»: каналы убраны из главного списка чатов.
+class ChannelsScreen extends StatelessWidget {
+  const ChannelsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: tgService,
+      builder: (context, _) {
+        final theme = VolnaThemeManager.instance.current;
+        final List<Map<String, dynamic>> channels = tgService.chats
+            .where((c) => c['type']?['is_channel'] == true)
+            .toList();
+        final textColor = theme.isDark ? Colors.white : Colors.black87;
+        return Scaffold(
+          backgroundColor: theme.scaffoldBg,
+          appBar: AppBar(
+            backgroundColor: theme.isDark
+                ? theme.surfaceBg.withValues(alpha: 0.92)
+                : Colors.white,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            title: Text('Каналы',
+                style:
+                    TextStyle(color: textColor, fontWeight: FontWeight.w600)),
+            iconTheme: IconThemeData(color: textColor),
+          ),
+          body: channels.isEmpty
+              ? Center(
+                  child: Text('Подписанных каналов нет',
+                      style: TextStyle(
+                          color:
+                              theme.isDark ? Colors.white54 : Colors.black45)))
+              : ListView.builder(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  itemCount: channels.length,
+                  itemBuilder: (context, i) {
+                    final chat = channels[i];
+                    final int chatId = chat['id'] as int;
+                    final String title = chat['title']?.toString() ?? 'Канал';
+                    final avatar = tgService.getFilePath(
+                        chat['photo']?['small'] as Map<String, dynamic>?);
+                    final int unread = chat['unread_count'] ?? 0;
+                    return Container(
+                      margin: const EdgeInsets.symmetric(vertical: 2),
+                      decoration: BoxDecoration(
+                        color: theme.isDark
+                            ? Colors.white.withValues(alpha: 0.045)
+                            : Colors.black.withValues(alpha: 0.035),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: ListTile(
+                        onTap: () => Navigator.push(
+                          context,
+                          CupertinoPageRoute(
+                              builder: (_) => ChatScreen(
+                                  chatId: chatId,
+                                  chatTitle: title,
+                                  avatarPath: avatar)),
+                        ),
+                        leading: Stack(
+                          children: [
+                            CircleAvatar(
+                              radius: 24,
+                              backgroundColor:
+                                  theme.secondary.withValues(alpha: 0.25),
+                              backgroundImage: avatar != null
+                                  ? FileImage(File(avatar))
+                                  : null,
+                              child: avatar == null
+                                  ? Text(title.isNotEmpty
+                                      ? title[0].toUpperCase()
+                                      : '?')
+                                  : null,
+                            ),
+                            if (unread > 0)
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                child: Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                      color: theme.primary,
+                                      shape: BoxShape.circle),
+                                  child: Text('$unread',
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.bold)),
+                                ),
+                              ),
+                          ],
+                        ),
+                        title: Text(title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: textColor,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 15.5)),
                       ),
                     );
                   },
