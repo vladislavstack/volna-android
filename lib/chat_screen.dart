@@ -193,23 +193,59 @@ class _ChatScreenState extends State<ChatScreen> {
     final picked = await _picker.pickMultiImage(limit: 10);
     if (picked.isEmpty) return;
     if (picked.length > 1) {
+      final cap = await _askCaption() ?? '';
+      if (!mounted) return;
       setState(() => _sendingMedia = true);
       tgService.sendPhotoAlbum(
-          widget.chatId, picked.map((x) => x.path).toList(), '');
+          widget.chatId, picked.map((x) => x.path).toList(), cap);
       if (mounted) setState(() => _sendingMedia = false);
       return;
     }
-    // Открываем редактор фото: поворот, зеркало, яркость/контраст/насыщенность, рисование, текст, эмодзи
-    final edited = await Navigator.push<String>(
+    // Редактор фото: поворот, зеркало, коррекция, рисование, текст, эмодзи.
+    // Подпись вводится прямо в редакторе, отправка — кнопкой-самолётиком.
+    // ОТМЕНА в редакторе откладывает отправку.
+    final edited = await Navigator.push<Map<String, dynamic>>(
       context,
       CupertinoPageRoute(
           builder: (_) => PhotoEditorScreen(imagePath: picked.first.path)),
     );
-    final path = edited ?? picked.first.path;
-    if (!mounted) return;
+    if (!mounted || edited == null) return;
+    final path = (edited['path'] as String?) ?? picked.first.path;
+    final cap = (edited['caption'] as String?) ?? '';
     setState(() => _sendingMedia = true);
-    tgService.sendPhotoMessage(widget.chatId, path, '');
+    tgService.sendPhotoMessage(widget.chatId, path, cap);
     if (mounted) setState(() => _sendingMedia = false);
+  }
+
+  Future<String?> _askCaption() async {
+    final ctrl = TextEditingController();
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF131622),
+        title:
+            const Text('Подпись к фото', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+              hintText: 'Подпись (необязательно)',
+              hintStyle: TextStyle(color: Colors.white24)),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Отмена',
+                  style: TextStyle(color: Colors.white38))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('Отправить',
+                  style: TextStyle(color: Color(0xFF00F5D4)))),
+        ],
+      ),
+    );
+    return res ?? '';
   }
 
   String _fmtRecordTime() {
@@ -1219,23 +1255,11 @@ class _ChatScreenState extends State<ChatScreen> {
         final BoxDecoration chatBg = _chatWallpaper(theme, cfg);
         final bool pbActive = GlobalPlayback.instance.currentPath != null;
         return Scaffold(
-          appBar: PreferredSize(
-            preferredSize:
-                Size.fromHeight(kToolbarHeight + (pbActive ? 60.0 : 0.0)),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (pbActive) PlaybackBanner(compact: false),
-                Expanded(
-                  child: _buildTopBar(
-                      theme,
-                      tgService.blockedByPeerChatIds.contains(widget.chatId)
-                          ? 'был(а) давно'
-                          : tgService.getChatSubtitle(chat)),
-                ),
-              ],
-            ),
-          ),
+          appBar: _buildTopBar(
+              theme,
+              tgService.blockedByPeerChatIds.contains(widget.chatId)
+                  ? 'был(а) давно'
+                  : tgService.getChatSubtitle(chat)),
           body: Container(
             decoration: chatBg,
             child: Stack(
@@ -1243,6 +1267,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 if (cfg.wallpaperIndex % 4 == 3) AmbientWallpaper(theme: theme),
                 Column(
                   children: [
+                    if (pbActive) PlaybackBanner(compact: false),
                     if (_isSearching && _searchCtrl.text.trim().isNotEmpty)
                       Container(
                         width: double.infinity,
