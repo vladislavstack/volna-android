@@ -352,12 +352,15 @@ class _ChatScreenState extends State<ChatScreen> {
     if (kind == 'messageVoiceNote') {
       final localPath = tgService
           .getFilePath(c?['voice_note']?['voice'] as Map<String, dynamic>?);
-      final wave = c?['voice_note']?['waveform'];
-      return VoiceMessagePlayer(
+      return _PlaybackTile(
         localPath: localPath,
-        duration: c?['voice_note']?['duration'] ?? 1,
-        waveform:
-            wave is List ? wave.map((e) => e is int ? e : 12).toList() : null,
+        durationSec: (c?['voice_note']?['duration'] ?? 1) is int
+            ? (c?['voice_note']?['duration'] ?? 1) as int
+            : 1,
+        chatId: widget.chatId,
+        messageId: (m is Map) ? ((m['id'] is int) ? m['id'] as int : 0) : 0,
+        kind: 'voice',
+        title: 'Голосовое сообщение',
       );
     }
     if (kind == 'messageVideoNote' || kind == 'messageVideo') {
@@ -393,8 +396,15 @@ class _ChatScreenState extends State<ChatScreen> {
           'Аудиозапись';
       final localPath =
           tgService.getFilePath(aud?['audio'] as Map<String, dynamic>?);
-      return VoiceMessagePlayer(
-          localPath: localPath, duration: aud?['duration'] ?? 1);
+      return _PlaybackTile(
+        localPath: localPath,
+        durationSec:
+            (aud?['duration'] ?? 1) is int ? (aud?['duration'] ?? 1) as int : 1,
+        chatId: widget.chatId,
+        messageId: (m is Map) ? ((m['id'] is int) ? m['id'] as int : 0) : 0,
+        kind: 'audio',
+        title: title,
+      );
     }
     return Text(_extractCaptionOrText(msg),
         style: TextStyle(fontSize: cfg.messageFontSize));
@@ -699,6 +709,14 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  // TDLib отдаёт media_album_id (int53) в JSON иногда строкой:
+  // не использовать "as int", иначе ErrorWidget 'String is not a subtype of int'.
+  int _albumIdOf(Map<String, dynamic> m) {
+    final v = m['media_album_id'];
+    if (v is int) return v;
+    return int.tryParse('${v ?? ''}') ?? 0;
+  }
+
   Widget _buildAlbum(List<Map<String, dynamic>> group) {
     final theme = VolnaThemeManager.instance.current;
     final bool me = group.first['is_outgoing'] == true;
@@ -811,10 +829,10 @@ class _ChatScreenState extends State<ChatScreen> {
     final bool me = m['is_outgoing'] == true;
     final theme = VolnaThemeManager.instance.current;
     // Группировка фото-альбомов TDLib (media_album_id): рисуем одной сеткой
-    final int albumId = (m['media_album_id'] ?? 0) as int;
+    final int albumId = _albumIdOf(m);
     if (albumId != 0 && (m['content']?['@type'] == 'messagePhoto')) {
       if (idx > 0 &&
-          ((items[idx - 1]['media_album_id'] ?? 0) as int) == albumId &&
+          _albumIdOf(items[idx - 1]) == albumId &&
           ((items[idx - 1]['is_outgoing'] ?? false) == me)) {
         // Уже нарисовано более новым сообщением этой группы
         return const SizedBox.shrink();
@@ -823,7 +841,7 @@ class _ChatScreenState extends State<ChatScreen> {
       int k = idx;
       while (k + 1 < items.length && group.length < 10) {
         final n = items[k + 1];
-        final int nAlbum = (n['media_album_id'] ?? 0) as int;
+        final int nAlbum = _albumIdOf(n);
         final String nKind = (n['content']?['@type'] ?? '').toString();
         if (nAlbum != albumId ||
             nKind != 'messagePhoto' ||
@@ -1356,6 +1374,8 @@ class _ChatScreenState extends State<ChatScreen> {
                               ),
                             ),
                     ),
+                    if (GlobalPlayback.instance.currentPath != null)
+                      PlaybackBanner(),
                     if (_replyingMessage != null)
                       ListTile(
                         dense: true,
@@ -1621,6 +1641,117 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Плитка плеера для голосовых и музыки: воспроизводит через
+/// GlobalPlayback — баннер появляется поверх чат-листа и в чате.
+class _PlaybackTile extends StatelessWidget {
+  final String? localPath;
+  final int durationSec;
+  final int chatId;
+  final int messageId;
+  final String kind;
+  final String title;
+
+  const _PlaybackTile(
+      {required this.localPath,
+      required this.durationSec,
+      required this.chatId,
+      required this.messageId,
+      required this.kind,
+      required this.title});
+
+  String _fmt(int secs) {
+    final m = secs ~/ 60;
+    final r = secs % 60;
+    return '$m:${r.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = VolnaThemeManager.instance.current;
+    final gp = GlobalPlayback.instance;
+    final bool isThis = gp.currentPath != null && gp.currentPath == localPath;
+    final bool active = isThis;
+    final int shown =
+        active && gp.total.inSeconds > 0 ? gp.total.inSeconds : durationSec;
+    final int pos = active ? gp.position.inSeconds : 0;
+    final double frac = active && gp.total.inMilliseconds > 0
+        ? (gp.position.inMilliseconds / gp.total.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
+    final iconColor = theme.isDark ? Colors.white70 : Colors.black54;
+    return Container(
+      width: 240,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: localPath == null
+                ? null
+                : () => GlobalPlayback.instance.play(localPath!,
+                    chatId: chatId,
+                    messageId: messageId,
+                    kind: kind,
+                    title: title),
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: theme.primary.withValues(alpha: 0.16),
+                shape: BoxShape.circle,
+              ),
+              child: localPath == null
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: Center(
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: theme.primary)))
+                  : Icon(
+                      active && gp.playing
+                          ? Icons.pause
+                          : (kind == 'voice'
+                              ? Icons.graphic_eq
+                              : Icons.play_arrow),
+                      color: theme.primary,
+                      size: 20,
+                    ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (kind == 'audio')
+                  Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: theme.isDark ? Colors.white : Colors.black87)),
+                const SizedBox(height: 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: frac > 0 ? frac : null,
+                    minHeight: 4,
+                    backgroundColor:
+                        theme.isDark ? Colors.white12 : Colors.black12,
+                    valueColor: AlwaysStoppedAnimation<Color>(theme.primary),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text('${_fmt(pos)} / ${_fmt(shown)}',
+                    style: TextStyle(fontSize: 11, color: iconColor)),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
