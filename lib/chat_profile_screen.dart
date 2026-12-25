@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'main.dart';
 import 'theme_manager.dart';
 import 'call_screen.dart';
@@ -355,7 +356,18 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          _buildAvatar(theme),
+          if (tgService.blockedByPeerChatIds.contains(widget.chatId))
+            Container(
+              width: 96,
+              height: 96,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.18),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.person, color: Colors.white, size: 44),
+            )
+          else
+            _buildAvatar(theme),
           const SizedBox(height: 10),
           Text(
             widget.chatTitle,
@@ -365,7 +377,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                 color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 3),
-          Text(_subtitle,
+          Text(
+              tgService.blockedByPeerChatIds.contains(widget.chatId)
+                  ? 'был(а) давно'
+                  : _subtitle,
               style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.8), fontSize: 14)),
           const SizedBox(height: 14),
@@ -379,15 +394,126 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   }
 
   Widget _infoRow(VolnaThemePreset theme, IconData icon, String title,
-      {Widget? trailing, VoidCallback? onTap}) {
-    final textColor = theme.isDark ? Colors.white : Colors.black87;
-    final iconColor = theme.isDark ? Colors.white70 : Colors.black54;
+      {Widget? trailing,
+      VoidCallback? onTap,
+      Color? iconColorOverride,
+      Color? textColorOverride}) {
+    final textColor =
+        textColorOverride ?? (theme.isDark ? Colors.white : Colors.black87);
+    final iconColor =
+        iconColorOverride ?? (theme.isDark ? Colors.white70 : Colors.black54);
     return ListTile(
       leading: Icon(icon, color: iconColor),
       title: Text(title, style: TextStyle(color: textColor, fontSize: 15.5)),
       trailing: trailing ??
           (onTap != null ? const Icon(Icons.chevron_right, size: 22) : null),
       onTap: onTap,
+    );
+  }
+
+  void _openProfileLink(String url) async {
+    try {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Ссылка: $url')));
+    }
+  }
+
+  void _openProfilePhotos() {
+    final int uid = ((_chat?['type']?['user_id'] ?? 0) as int);
+    if (uid <= 0) return;
+    Navigator.push(
+        context,
+        CupertinoPageRoute(
+            builder: (_) =>
+                ProfilePhotosScreen(userId: uid, title: widget.chatTitle)));
+  }
+
+  void _editContact() {
+    final int uid = ((_chat?['type']?['user_id'] ?? 0) as int);
+    if (uid <= 0) return;
+    final user = tgService.usersCache[uid];
+    final nameCtrl =
+        TextEditingController(text: (user?['first_name'] ?? '').toString());
+    final lastCtrl =
+        TextEditingController(text: (user?['last_name'] ?? '').toString());
+    final phoneCtrl =
+        TextEditingController(text: (user?['phone_number'] ?? '').toString());
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: theme.isDark ? theme.surfaceBg : Colors.white,
+        title: Text('Редактировать контакт',
+            style:
+                TextStyle(color: theme.isDark ? Colors.white : Colors.black87)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Имя')),
+            const SizedBox(height: 8),
+            TextField(
+                controller: lastCtrl,
+                decoration: const InputDecoration(labelText: 'Фамилия')),
+            const SizedBox(height: 8),
+            TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'Телефон')),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Отмена')),
+          TextButton(
+              onPressed: () {
+                final String first = nameCtrl.text.trim();
+                if (first.isEmpty) return;
+                tgService.editContact(
+                    first, lastCtrl.text.trim(), phoneCtrl.text.trim(), uid);
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Контакт обновлён')));
+              },
+              child: const Text('Сохранить')),
+        ],
+      ),
+    );
+  }
+
+  void _removeContact() {
+    final int uid = ((_chat?['type']?['user_id'] ?? 0) as int);
+    if (uid <= 0) return;
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: theme.isDark ? theme.surfaceBg : Colors.white,
+        title: Text('Удалить контакт?',
+            style:
+                TextStyle(color: theme.isDark ? Colors.white : Colors.black87)),
+        content: Text('Контакт будет удалён из списка контактов Telegram.',
+            style: TextStyle(
+                color: theme.isDark ? Colors.white70 : Colors.black54)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Отмена')),
+          TextButton(
+              onPressed: () {
+                tgService.removeContact(uid);
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Контакт удалён')));
+              },
+              child:
+                  Text('Удалить', style: TextStyle(color: Colors.redAccent))),
+        ],
+      ),
     );
   }
 
@@ -425,6 +551,15 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         }
       }
       final Color dividerColor = theme.isDark ? Colors.white12 : Colors.black12;
+      // Если юзер заблокировал НАС: фото и телефон скрыты
+      final bool blockedMe =
+          tgService.blockedByPeerChatIds.contains(widget.chatId);
+      final bool iBlocked = tgService.blockedChatIds.contains(widget.chatId);
+      // Ссылка на профиль: usernames -> active_usernames
+      final List<dynamic> activeNames =
+          (user?['usernames']?['active_usernames'] as List<dynamic>? ?? []);
+      final String username =
+          activeNames.isNotEmpty ? activeNames.first.toString() : '';
       return Container(
         margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
@@ -437,7 +572,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         ),
         child: Column(
           children: [
-            if (phone.isNotEmpty) ...[
+            if (phone.isNotEmpty && !blockedMe) ...[
               _infoRow(theme, Icons.phone_outlined,
                   phone.startsWith('+') ? phone : '+$phone'),
               Divider(height: 1, color: dividerColor, indent: 60),
@@ -450,11 +585,49 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               _infoRow(theme, Icons.cake_outlined, bdText),
               Divider(height: 1, color: dividerColor, indent: 60),
             ],
+            if (username.isNotEmpty) ...[
+              _infoRow(theme, Icons.link_outlined, '@$username',
+                  onTap: () => _openProfileLink('https://t.me/$username')),
+              Divider(height: 1, color: dividerColor, indent: 60),
+            ],
+            _infoRow(theme, Icons.photo_camera_outlined, 'Фото профиля',
+                onTap: _openProfilePhotos),
+            Divider(height: 1, color: dividerColor, indent: 60),
             _infoRow(theme, Icons.photo_library_outlined, 'Медиа',
                 onTap: () => setState(() => _tab = 'media')),
             Divider(height: 1, color: dividerColor, indent: 60),
             _infoRow(theme, Icons.folder_outlined, 'Файлы',
                 onTap: () => setState(() => _tab = 'files')),
+            Divider(height: 1, color: dividerColor, indent: 60),
+            _infoRow(
+              theme,
+              Icons.person_add_alt_1_outlined,
+              'Редактировать контакт',
+              onTap: _editContact,
+            ),
+            Divider(height: 1, color: dividerColor, indent: 60),
+            _infoRow(
+              theme,
+              Icons.person_remove_outlined,
+              'Удалить контакт',
+              onTap: _removeContact,
+            ),
+            Divider(height: 1, color: dividerColor, indent: 60),
+            _infoRow(
+              theme,
+              iBlocked ? Icons.lock_open_outlined : Icons.block_outlined,
+              iBlocked ? 'Разблокировать' : 'Заблокировать',
+              onTap: () {
+                tgService.setMessageSenderBlocked(uid, !iBlocked);
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(iBlocked
+                        ? 'Пользователь разблокирован'
+                        : 'Пользователь добавлен в чёрный список')));
+              },
+              trailing: null,
+              iconColorOverride: iBlocked ? theme.primary : Colors.redAccent,
+              textColorOverride: iBlocked ? theme.primary : Colors.redAccent,
+            ),
           ],
         ),
       );
@@ -1068,6 +1241,107 @@ class ProfileImageViewer extends StatelessWidget {
           iconTheme: const IconThemeData(color: Colors.white)),
       body:
           Center(child: InteractiveViewer(child: Image.file(File(imagePath)))),
+    );
+  }
+}
+
+/// Экран всех фото профиля пользователя (getUserProfilePhotos).
+class ProfilePhotosScreen extends StatefulWidget {
+  final int userId;
+  final String title;
+  const ProfilePhotosScreen(
+      {super.key, required this.userId, required this.title});
+  @override
+  State<ProfilePhotosScreen> createState() => _ProfilePhotosScreenState();
+}
+
+class _ProfilePhotosScreenState extends State<ProfilePhotosScreen> {
+  @override
+  void initState() {
+    super.initState();
+    tgService.requestUserProfilePhotos(widget.userId);
+  }
+
+  String? _pathFor(Map<String, dynamic>? photo) {
+    final sizes = photo?['sizes'] as List<dynamic>? ?? [];
+    if (sizes.isEmpty) return null;
+    return tgService.getFilePath(sizes.last['photo'] as Map<String, dynamic>?);
+  }
+
+  void _openBig(String path) {
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              child: Center(child: Image.file(File(path))),
+            ),
+            Positioned(
+              top: 12,
+              right: 12,
+              child: CircleAvatar(
+                radius: 18,
+                backgroundColor: Colors.white24,
+                child: IconButton(
+                    padding: EdgeInsets.zero,
+                    icon: Icon(Icons.close,
+                        color: theme.isDark ? Colors.white : Colors.black),
+                    onPressed: () => Navigator.pop(context)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = VolnaThemeManager.instance.current;
+    final photos = tgService.profilePhotosCache[widget.userId] ?? const [];
+    final textColor = theme.isDark ? Colors.white : Colors.black87;
+    return Scaffold(
+      backgroundColor: theme.scaffoldBg,
+      appBar: AppBar(
+        backgroundColor: theme.isDark
+            ? theme.surfaceBg.withValues(alpha: 0.92)
+            : Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        title: Text('Фото профиля',
+            style: TextStyle(color: textColor, fontWeight: FontWeight.w600)),
+        iconTheme: IconThemeData(color: textColor),
+      ),
+      body: photos.isEmpty
+          ? Center(
+              child: Text('Фото пока не загрузились...',
+                  style: TextStyle(color: textColor)))
+          : GridView.builder(
+              padding: const EdgeInsets.all(8),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3, mainAxisSpacing: 4, crossAxisSpacing: 4),
+              itemCount: photos.length,
+              itemBuilder: (_, i) {
+                final path = _pathFor(photos[i]);
+                return GestureDetector(
+                  onTap: path == null ? null : () => _openBig(path),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: path != null
+                        ? Image.file(File(path), fit: BoxFit.cover)
+                        : Container(
+                            color: theme.surfaceBg,
+                            child: const Center(
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))),
+                  ),
+                );
+              },
+            ),
     );
   }
 }
