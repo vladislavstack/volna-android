@@ -20,26 +20,19 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Auto bump Volna version
+      - name: Auto bump build number
         run: |
-          python3 -c '
+          OUT=$(python3 -c '
           import re, os
 
           with open("pubspec.yaml", "r", encoding="utf-8") as f:
               txt = f.read()
 
           m = re.search(r"version:\s*(\d+\.\d+\.\d+)\+(\d+)", txt)
-          cur = m.group(1) if m else "0.0.0"
-          build = (int(m.group(2)) + 1) if m else 18
+          cur = m.group(1) if m else "4.0.0"
+          build = (int(m.group(2)) + 1) if m else 148
 
-          chain = ["2.18.0", "2.23.0", "2.27.0", "2.30.0", "3.5.0"]
-          if cur in chain and chain.index(cur) + 1 < len(chain):
-              nxt = chain[chain.index(cur) + 1]
-          else:
-              parts = cur.split(".")
-              nxt = f"{parts[0]}.{int(parts[1]) + 1}.0"
-
-          new_txt = re.sub(r"version:\s*\S+", f"version: {nxt}+{build}", txt)
+          new_txt = re.sub(r"version:\s*\S+", f"version: {cur}+{build}", txt)
           with open("pubspec.yaml", "w", encoding="utf-8") as f:
               f.write(new_txt)
 
@@ -47,19 +40,22 @@ jobs:
               if os.path.exists(path):
                   with open(path, "r", encoding="utf-8") as f:
                       c = f.read()
-                  c = re.sub(r"v\d+\.\d+\.\d+", f"v{nxt}", c)
-                  c = re.sub(r"application_version\x27:\s*\x27\d+\.\d+\.\d+\x27", f"application_version\x27: \x27{nxt}\x27", c)
+                  c = re.sub(r"v\d+\.\d+\.\d+", f"v{cur}", c)
+                  c = re.sub(r"application_version\x27:\s*\x27\d+\.\d+\.\d+\x27", f"application_version\x27: \x27{cur}\x27", c)
                   with open(path, "w", encoding="utf-8") as f:
                       f.write(c)
 
-          print(f"NEW_VERSION={nxt}")
+          print(f"NEW_VERSION={cur}")
           print(f"BUILD_NUMBER={build}")
-          ' >> $GITHUB_ENV
+          ')
+          echo "$OUT" >> $GITHUB_ENV
+
+          NEW_VERSION=$(echo "$OUT" | grep '^NEW_VERSION=' | cut -d= -f2)
 
           git config user.name "Volna Release Bot"
           git config user.email "bot@volna.app"
           git add pubspec.yaml lib/main_screens.dart lib/telegram_service.dart lib/update_and_video.dart || true
-          git commit -m "chore: release v${{ env.NEW_VERSION }} [skip ci]" || true
+          git commit -m "chore: release v$NEW_VERSION [skip ci]" || true
           git push || true
 
       - name: Setup Java 17
