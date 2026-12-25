@@ -1548,7 +1548,7 @@ class _TapScaleState extends State<TapScale> {
       onPointerUp: (_) {
         if (_down) setState(() => _down = false);
       },
-      onPointerCancel: () {
+      onPointerCancel: (_) {
         if (_down) setState(() => _down = false);
       },
       child: widget.onTap != null
