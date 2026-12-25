@@ -6,7 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 
 // Редактор фотографий Volna: поворот, зеркало, яркость/контраст/насыщенность,
-// рисование, текст и эмодзи-стикеры. По кнопке «Готово» сохраняет PNG и возвращает путь.
+// рисование, текст и эмодзи-стикеры. Внизу — подпись и кнопка-самолётик
+// «отправить»: возвращается Map {path, caption}. ОТМЕНА закрывает без отправки.
 class PhotoEditorScreen extends StatefulWidget {
   final String imagePath;
   const PhotoEditorScreen({super.key, required this.imagePath});
@@ -17,24 +18,32 @@ class PhotoEditorScreen extends StatefulWidget {
 
 class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   final GlobalKey _boundKey = GlobalKey();
+  final TextEditingController _captionCtrl = TextEditingController();
   int _imgW = 0;
   int _imgH = 0;
   int _rot = 0; // количество поворотов по 90°
   bool _flip = false;
   double _brightness = 0; // -0.5..0.5
-  double _contrast = 0;   // -1..1 (0 = нет)
+  double _contrast = 0; // -1..1 (0 = нет)
   double _saturation = 0; // -1..1 (0 = нет)
   int _tool = 0; // 0 нет, 1 рисование, 2 текст, 3 стикеры, 4 коррекция
   Color _brushColor = const Color(0xFF00F5D4);
   double _brushWidth = 6;
   final List<Map<String, dynamic>> _strokes = []; // {points, color, width}
   List<Offset> _currentStroke = [];
-  final List<Map<String, dynamic>> _items = []; // {kind: 'emoji'|'text', data, dx, dy, scale}
+  final List<Map<String, dynamic>> _items =
+      []; // {kind: 'emoji'|'text', data, dx, dy, scale}
 
   @override
   void initState() {
     super.initState();
     _decodeSize();
+  }
+
+  @override
+  void dispose() {
+    _captionCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _decodeSize() async {
@@ -53,19 +62,62 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   }
 
   // ===== цветокоррекция =====
-  List<double> _identity() => const [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
+  List<double> _identity() =>
+      const [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
 
   List<double> _saturationMatrix(double s) {
     final r = 0.213 * (1 - s);
     final g = 0.715 * (1 - s);
     final b = 0.072 * (1 - s);
-    return [r + s, g, b, 0, 0, r, g + s, b, 0, 0, r, g, b + s, 0, 0, 0, 0, 0, 1, 0];
+    return [
+      r + s,
+      g,
+      b,
+      0,
+      0,
+      r,
+      g + s,
+      b,
+      0,
+      0,
+      r,
+      g,
+      b + s,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+    ];
   }
 
-  List<double> _diag(double c, double offset) =>
-      [c, 0, 0, 0, offset, 0, c, 0, 0, offset, 0, 0, c, 0, offset, 0, 0, 0, 1, 0];
+  List<double> _diag(double c, double offset) => [
+        c,
+        0,
+        0,
+        0,
+        offset,
+        0,
+        c,
+        0,
+        0,
+        offset,
+        0,
+        0,
+        c,
+        0,
+        offset,
+        0,
+        0,
+        0,
+        1,
+        0
+      ];
 
-  List<double> _offset(double v) => [1, 0, 0, 0, v, 0, 1, 0, 0, v, 0, 0, 1, 0, v, 0, 0, 0, 1, 0];
+  List<double> _offset(double v) =>
+      [1, 0, 0, 0, v, 0, 1, 0, 0, v, 0, 0, 1, 0, v, 0, 0, 0, 1, 0];
 
   List<double> _mul(List<double> a, List<double> b) {
     final out = List<double>.filled(20, 0);
@@ -108,7 +160,11 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   void _onPanEnd(DragEndDetails d) {
     if (_tool != 1 || _currentStroke.isEmpty) return;
     setState(() {
-      _strokes.add({'points': List<Offset>.from(_currentStroke), 'color': _brushColor, 'width': _brushWidth});
+      _strokes.add({
+        'points': List<Offset>.from(_currentStroke),
+        'color': _brushColor,
+        'width': _brushWidth
+      });
       _currentStroke = [];
     });
   }
@@ -120,55 +176,73 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF131622),
-        title: const Text('Текст на фото', style: TextStyle(color: Colors.white)),
+        title:
+            const Text('Текст на фото', style: TextStyle(color: Colors.white)),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(hintText: 'Введите текст', hintStyle: TextStyle(color: Colors.white24)),
+          decoration: const InputDecoration(
+              hintText: 'Введите текст',
+              hintStyle: TextStyle(color: Colors.white24)),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена', style: TextStyle(color: Colors.white38))),
-          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Добавить', style: TextStyle(color: Color(0xFF00F5D4)))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Отмена',
+                  style: TextStyle(color: Colors.white38))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text),
+              child: const Text('Добавить',
+                  style: TextStyle(color: Color(0xFF00F5D4)))),
         ],
       ),
     );
     if (res != null && res.trim().isNotEmpty && mounted) {
-      setState(() => _items.add({'kind': 'text', 'data': res.trim(), 'dx': 0.5, 'dy': 0.4, 'scale': 1.0}));
+      setState(() => _items.add({
+            'kind': 'text',
+            'data': res.trim(),
+            'dx': 0.5,
+            'dy': 0.4,
+            'scale': 1.0
+          }));
     }
   }
 
   void _addEmoji(String e) {
-    setState(() => _items.add({'kind': 'emoji', 'data': e, 'dx': 0.5, 'dy': 0.4, 'scale': 1.0}));
+    setState(() => _items
+        .add({'kind': 'emoji', 'data': e, 'dx': 0.5, 'dy': 0.4, 'scale': 1.0}));
   }
 
   void _dragItem(int idx, DragUpdateDetails d, Size area) {
     final it = _items[idx];
-    it['dx'] = ((it['dx'] as double) + d.delta.dx / area.width).clamp(0.05, 0.95);
-    it['dy'] = ((it['dy'] as double) + d.delta.dy / area.height).clamp(0.05, 0.95);
+    it['dx'] =
+        ((it['dx'] as double) + d.delta.dx / area.width).clamp(0.05, 0.95);
+    it['dy'] =
+        ((it['dy'] as double) + d.delta.dy / area.height).clamp(0.05, 0.95);
     setState(() {});
   }
 
-  // ===== сохранение =====
-  Future<void> _done() async {
+  // ===== сохранение и отправка =====
+  Future<void> _send() async {
+    String path = widget.imagePath;
     try {
       final ctx = _boundKey.currentContext;
-      if (ctx == null) {
-        if (mounted) Navigator.pop(context, widget.imagePath);
-        return;
+      if (ctx != null) {
+        final rb = ctx.findRenderObject() as RenderRepaintBoundary;
+        final img = await rb.toImage(pixelRatio: 2.0);
+        final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+        img.dispose();
+        final bytes = bd!.buffer.asUint8List();
+        final dir = await getTemporaryDirectory();
+        final f = File(
+            '${dir.path}/volna_edit_${DateTime.now().millisecondsSinceEpoch}.png');
+        await f.writeAsBytes(bytes);
+        path = f.path;
       }
-      final rb = ctx.findRenderObject() as RenderRepaintBoundary;
-      final img = await rb.toImage(pixelRatio: 2.0);
-      final bd = await img.toByteData(format: ui.ImageByteFormat.png);
-      img.dispose();
-      final bytes = bd!.buffer.asUint8List();
-      final dir = await getTemporaryDirectory();
-      final f = File('${dir.path}/volna_edit_${DateTime.now().millisecondsSinceEpoch}.png');
-      await f.writeAsBytes(bytes);
-      if (mounted) Navigator.pop(context, f.path);
-    } catch (_) {
-      if (mounted) Navigator.pop(context, widget.imagePath);
-    }
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.pop(context, {'path': path, 'caption': _captionCtrl.text.trim()});
   }
 
   @override
@@ -176,7 +250,8 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
     if (_imgW == 0) {
       return const Scaffold(
         backgroundColor: Colors.black,
-        body: Center(child: CircularProgressIndicator(color: Color(0xFF00F5D4))),
+        body:
+            Center(child: CircularProgressIndicator(color: Color(0xFF00F5D4))),
       );
     }
     return Scaffold(
@@ -212,7 +287,8 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                                   child: SizedBox(
                                     width: _imgW.toDouble(),
                                     height: _imgH.toDouble(),
-                                    child: Image.file(File(widget.imagePath), fit: BoxFit.fill),
+                                    child: Image.file(File(widget.imagePath),
+                                        fit: BoxFit.fill),
                                   ),
                                 ),
                               ),
@@ -223,7 +299,8 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                                 onPanUpdate: _onPanUpdate,
                                 onPanEnd: _onPanEnd,
                                 child: CustomPaint(
-                                  painter: _StrokePainter(_strokes, _currentStroke, _brushColor, _brushWidth),
+                                  painter: _StrokePainter(_strokes,
+                                      _currentStroke, _brushColor, _brushWidth),
                                 ),
                               ),
                             ),
@@ -232,7 +309,8 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                                 left: (_items[i]['dx'] as double) * boxW - 40,
                                 top: (_items[i]['dy'] as double) * boxH - 30,
                                 child: GestureDetector(
-                                  onPanUpdate: (d) => _dragItem(i, d, Size(boxW, boxH)),
+                                  onPanUpdate: (d) =>
+                                      _dragItem(i, d, Size(boxW, boxH)),
                                   child: Container(
                                     padding: const EdgeInsets.all(4),
                                     child: _items[i]['kind'] == 'text'
@@ -242,10 +320,16 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                                               color: Colors.white,
                                               fontSize: 22,
                                               fontWeight: FontWeight.bold,
-                                              shadows: [Shadow(blurRadius: 6, color: Colors.black54)],
+                                              shadows: [
+                                                Shadow(
+                                                    blurRadius: 6,
+                                                    color: Colors.black54)
+                                              ],
                                             ),
                                           )
-                                        : Text(_items[i]['data'] as String, style: const TextStyle(fontSize: 34)),
+                                        : Text(_items[i]['data'] as String,
+                                            style:
+                                                const TextStyle(fontSize: 34)),
                                   ),
                                 ),
                               ),
@@ -260,20 +344,25 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
             if (_tool == 4)
               Container(
                 color: const Color(0xFF0A0B10),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _slider('Яркость', _brightness, -0.5, 0.5, (v) => setState(() => _brightness = v)),
-                    _slider('Контраст', _contrast, -1, 1, (v) => setState(() => _contrast = v)),
-                    _slider('Насыщенность', _saturation, -1, 1, (v) => setState(() => _saturation = v)),
+                    _slider('Яркость', _brightness, -0.5, 0.5,
+                        (v) => setState(() => _brightness = v)),
+                    _slider('Контраст', _contrast, -1, 1,
+                        (v) => setState(() => _contrast = v)),
+                    _slider('Насыщенность', _saturation, -1, 1,
+                        (v) => setState(() => _saturation = v)),
                   ],
                 ),
               ),
             if (_tool == 1)
               Container(
                 color: const Color(0xFF0A0B10),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 child: Row(
                   children: [
                     _dot(const Color(0xFF00F5D4)),
@@ -303,33 +392,110 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   children: [
-                    for (final e in const ['😂','🥰','😍','😎','🥳','🤩','😭','😡','👍','❤️','🔥','⚡','🎉','🎁','🙏','💀','🤡','👻','👾','🚀','💎','🌙','❄️'])
+                    for (final e in const [
+                      '😂',
+                      '🥰',
+                      '😍',
+                      '😎',
+                      '🥳',
+                      '🤩',
+                      '😭',
+                      '😡',
+                      '👍',
+                      '❤️',
+                      '🔥',
+                      '⚡',
+                      '🎉',
+                      '🎁',
+                      '🙏',
+                      '💀',
+                      '🤡',
+                      '👻',
+                      '👾',
+                      '🚀',
+                      '💎',
+                      '🌙',
+                      '❄️'
+                    ])
                       GestureDetector(
                         onTap: () => _addEmoji(e),
-                        child: Center(child: Text(e, style: const TextStyle(fontSize: 28))),
+                        child: Center(
+                            child:
+                                Text(e, style: const TextStyle(fontSize: 28))),
                       ),
-                  ].map((w) => Container(width: 44, alignment: Alignment.center, child: w)).toList(),
+                  ]
+                      .map((w) => Container(
+                          width: 44, alignment: Alignment.center, child: w))
+                      .toList(),
                 ),
               ),
-            // Панель инструментов
+            // Поле подписи — сразу над панелью инструментов
             Container(
               color: const Color(0xFF0A0B10),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
+              child: TextField(
+                controller: _captionCtrl,
+                maxLines: 1,
+                textInputAction: TextInputAction.done,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  hintText: 'Подпись к фото...',
+                  hintStyle: TextStyle(color: Colors.white24),
+                  border: InputBorder.none,
+                ),
+              ),
+            ),
+            // Панель инструментов: инструменты прокручиваются — кнопки не вылезают
+            Container(
+              color: const Color(0xFF0A0B10),
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
               child: Row(
                 children: [
-                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('ОТМЕНА', style: TextStyle(color: Colors.white54))),
-                  const Spacer(),
-                  _toolBtn(Icons.rotate_right_rounded, 0, () => setState(() => _rot = (_rot + 1) % 4)),
-                  _toolBtn(Icons.flip_rounded, 0, () => setState(() => _flip = !_flip)),
-                  _toolBtn(Icons.brush_rounded, 1, () => setState(() => _tool = _tool == 1 ? 0 : 1)),
-                  _toolBtn(Icons.text_fields_rounded, 2, () async {
-                    setState(() => _tool = _tool == 2 ? 0 : 2);
-                    if (_tool == 2) await _addText();
-                  }),
-                  _toolBtn(Icons.mood_rounded, 3, () => setState(() => _tool = _tool == 3 ? 0 : 3)),
-                  _toolBtn(Icons.tune_rounded, 4, () => setState(() => _tool = _tool == 4 ? 0 : 4)),
-                  const Spacer(),
-                  TextButton(onPressed: _done, child: const Text('ГОТОВО', style: TextStyle(color: Color(0xFF00F5D4), fontWeight: FontWeight.bold))),
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('ОТМЕНА',
+                          style: TextStyle(color: Colors.white54))),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _toolBtn(Icons.rotate_right_rounded, 0,
+                              () => setState(() => _rot = (_rot + 1) % 4)),
+                          _toolBtn(Icons.flip_rounded, 0,
+                              () => setState(() => _flip = !_flip)),
+                          _toolBtn(Icons.brush_rounded, 1,
+                              () => setState(() => _tool = _tool == 1 ? 0 : 1)),
+                          _toolBtn(Icons.text_fields_rounded, 2, () async {
+                            setState(() => _tool = _tool == 2 ? 0 : 2);
+                            if (_tool == 2) await _addText();
+                          }),
+                          _toolBtn(Icons.mood_rounded, 3,
+                              () => setState(() => _tool = _tool == 3 ? 0 : 3)),
+                          _toolBtn(Icons.tune_rounded, 4,
+                              () => setState(() => _tool = _tool == 4 ? 0 : 4)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Кнопка-самолётик «отправить»
+                  GestureDetector(
+                    onTap: _send,
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      margin: const EdgeInsets.only(left: 4),
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(colors: [
+                          Color(0xFF00F5D4),
+                          Color(0xFF00D9C0),
+                        ]),
+                      ),
+                      child: const Icon(Icons.send_rounded,
+                          color: Color(0xFF0A0B10)),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -339,12 +505,21 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
     );
   }
 
-  Widget _slider(String label, double v, double min, double max, ValueChanged<double> on) {
+  Widget _slider(
+      String label, double v, double min, double max, ValueChanged<double> on) {
     return Row(
       children: [
-        SizedBox(width: 110, child: Text(label, style: const TextStyle(color: Colors.white70, fontSize: 13))),
+        SizedBox(
+            width: 110,
+            child: Text(label,
+                style: const TextStyle(color: Colors.white70, fontSize: 13))),
         Expanded(
-          child: Slider(value: v, min: min, max: max, activeColor: const Color(0xFF00F5D4), onChanged: on),
+          child: Slider(
+              value: v,
+              min: min,
+              max: max,
+              activeColor: const Color(0xFF00F5D4),
+              onChanged: on),
         ),
       ],
     );
@@ -357,7 +532,10 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
         width: 26,
         height: 26,
         margin: const EdgeInsets.symmetric(horizontal: 3),
-        decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: Colors.white24)),
+        decoration: BoxDecoration(
+            color: c,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white24)),
       ),
     );
   }
@@ -365,7 +543,8 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   Widget _toolBtn(IconData icon, int toolIdx, VoidCallback onTap) {
     final active = _tool == toolIdx && toolIdx != 0;
     return IconButton(
-      icon: Icon(icon, color: active ? const Color(0xFF00F5D4) : Colors.white70),
+      icon:
+          Icon(icon, color: active ? const Color(0xFF00F5D4) : Colors.white70),
       onPressed: onTap,
     );
   }
@@ -377,7 +556,8 @@ class _StrokePainter extends CustomPainter {
   final Color currentColor;
   final double currentWidth;
 
-  _StrokePainter(this.strokes, this.current, this.currentColor, this.currentWidth);
+  _StrokePainter(
+      this.strokes, this.current, this.currentColor, this.currentWidth);
 
   void _drawStroke(Canvas canvas, List<Offset> pts, Color color, double width) {
     if (pts.isEmpty) return;
@@ -401,9 +581,12 @@ class _StrokePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     for (final st in strokes) {
-      _drawStroke(canvas, (st['points'] as List).cast<Offset>(), st['color'] as Color, st['width'] as double);
+      _drawStroke(canvas, (st['points'] as List).cast<Offset>(),
+          st['color'] as Color, st['width'] as double);
     }
-    if (current.isNotEmpty) _drawStroke(canvas, current, currentColor, currentWidth);
+    if (current.isNotEmpty) {
+      _drawStroke(canvas, current, currentColor, currentWidth);
+    }
   }
 
   @override
