@@ -38,6 +38,20 @@ class GlobalPlayback extends ChangeNotifier {
   Duration position = Duration.zero;
   Duration total = Duration.zero;
   bool playing = false;
+  double speed = 1.0;
+  static const List<double> _speeds = [1.0, 1.5, 2.0, 0.5];
+  DateTime _lastPosNotify = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> setSpeed(double rate) async {
+    speed = rate;
+    await _player?.setPlaybackRate(rate);
+    notifyListeners();
+  }
+
+  Future<void> cycleSpeed() async {
+    final int i = _speeds.indexOf(speed);
+    await setSpeed(_speeds[(i + 1) % _speeds.length]);
+  }
 
   Future<void> play(String path,
       {required int chatId,
@@ -68,7 +82,12 @@ class GlobalPlayback extends ChangeNotifier {
     });
     player.onPositionChanged.listen((pos) {
       position = pos;
-      notifyListeners();
+      // Не чаще ~4 раз в секунду: иначе спам rebuild-ов вешает интерфейс
+      final DateTime now = DateTime.now();
+      if (now.difference(_lastPosNotify).inMilliseconds >= 250) {
+        _lastPosNotify = now;
+        notifyListeners();
+      }
     });
     player.onPlayerComplete.listen((_) {
       position = total;
@@ -76,6 +95,7 @@ class GlobalPlayback extends ChangeNotifier {
       notifyListeners();
     });
     _player = player;
+    await player.setPlaybackRate(speed);
     await player.play(DeviceFileSource(path));
   }
 
@@ -100,6 +120,30 @@ class GlobalPlayback extends ChangeNotifier {
     total = Duration.zero;
     notifyListeners();
   }
+}
+
+/// Понятное превью вложения: имя файла, а не «Вложение».
+String messageFilePreview(Map<String, dynamic>? msg) {
+  final c = msg?['content'] as Map<String, dynamic>?;
+  final kind = c?['@type']?.toString() ?? '';
+  if (kind == 'messageDocument') {
+    final doc = c?['document'] as Map<String, dynamic>?;
+    return doc?['file_name']?.toString() ??
+        doc?['mime_type']?.toString() ??
+        'Файл';
+  }
+  if (kind == 'messageAudio') {
+    final aud = c?['audio'] as Map<String, dynamic>?;
+    return aud?['title']?.toString() ??
+        aud?['file_name']?.toString() ??
+        'Аудиозапись';
+  }
+  if (kind == 'messageSticker') {
+    final st = c?['sticker'] as Map<String, dynamic>?;
+    return '${st?['emoji']?.toString() ?? '😊'} Стикер';
+  }
+  if (kind == 'messageAnimation') return 'GIF-анимация';
+  return 'Вложение';
 }
 
 void main() {
@@ -740,7 +784,7 @@ class ChatsTab extends StatelessWidget {
     if (t == 'messageSticker')
       return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
     if (t == 'messageAnimation') return '👾 GIF';
-    return '📎 Вложение';
+    return messageFilePreview(msg);
   }
 
   // Меню чата по долгому тапу на строку списка: закрепить, звук, архив
@@ -950,7 +994,7 @@ class ChatsTab extends StatelessWidget {
     if (kind == 'messagePhoto') return '🖼 Фотография';
     if (kind == 'messageVoiceNote') return '🎤 Голосовое сообщение';
     if (kind == 'messageVideoNote') return '⭕ Видеосообщение';
-    return '📎 Вложение';
+    return messageFilePreview(m);
   }
 
   bool _isPeerOnline(Map<String, dynamic> chat) {
@@ -2046,7 +2090,7 @@ class ArchiveScreen extends StatelessWidget {
     if (t == 'messageSticker')
       return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
     if (t == 'messageAnimation') return '👾 GIF';
-    return '📎 Вложение';
+    return messageFilePreview(msg);
   }
 
   List<Map<String, dynamic>> _archivedChats() {
@@ -2199,6 +2243,7 @@ class ArchiveScreen extends StatelessWidget {
 }
 
 /// Мини-плеер-баннер: голосовые и музыка поверх интерфейса.
+/// Слева — пауза/плей, справа — крестик закрытия, между ними кнопка скорости.
 class PlaybackBanner extends StatelessWidget {
   final bool compact;
   const PlaybackBanner({super.key, this.compact = false});
@@ -2207,6 +2252,9 @@ class PlaybackBanner extends StatelessWidget {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     return '${d.inMinutes}:$m';
   }
+
+  String _speedLabel(double v) =>
+      v == v.roundToDouble() ? '${v.round()}x' : '${v}x';
 
   @override
   Widget build(BuildContext context) {
@@ -2226,77 +2274,90 @@ class PlaybackBanner extends StatelessWidget {
             : 0.0;
         return Container(
           margin: const EdgeInsets.fromLTRB(10, 4, 10, 0),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: theme.primary.withValues(alpha: 0.35)),
           ),
-          child: Column(
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: theme.primary.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      isVoice ? Icons.graphic_eq : Icons.music_note,
-                      color: theme.primary,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              // Пауза/плей — слева
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(gp.playing
+                    ? Icons.pause_circle_filled
+                    : Icons.play_circle_fill),
+                color: theme.primary,
+                onPressed: () => GlobalPlayback.instance.toggle(),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(gp.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: textColor)),
+                    const SizedBox(height: 3),
+                    Row(
                       children: [
-                        Text(gp.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: textColor)),
-                        const SizedBox(height: 3),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(3),
-                          child: LinearProgressIndicator(
-                            value: frac,
-                            minHeight: 3,
-                            backgroundColor:
-                                theme.isDark ? Colors.white12 : Colors.black12,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(theme.primary),
+                        Icon(isVoice ? Icons.graphic_eq : Icons.music_note,
+                            size: 14, color: theme.primary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: LinearProgressIndicator(
+                              value: frac,
+                              minHeight: 3,
+                              backgroundColor: theme.isDark
+                                  ? Colors.white12
+                                  : Colors.black12,
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(theme.primary),
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 6),
+                        Text(_fmt(gp.position),
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: theme.isDark
+                                    ? Colors.white54
+                                    : Colors.black45)),
                       ],
                     ),
+                  ],
+                ),
+              ),
+              // Скорость воспроизведения
+              GestureDetector(
+                onTap: () => GlobalPlayback.instance.cycleSpeed(),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: theme.primary.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  const SizedBox(width: 8),
-                  Text(_fmt(gp.position),
+                  child: Text(_speedLabel(gp.speed),
                       style: TextStyle(
-                          fontSize: 11,
-                          color:
-                              theme.isDark ? Colors.white54 : Colors.black45)),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(gp.playing
-                        ? Icons.pause_circle_filled
-                        : Icons.play_circle_fill),
-                    color: theme.primary,
-                    onPressed: () => GlobalPlayback.instance.toggle(),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close, size: 18),
-                    color: theme.isDark ? Colors.white54 : Colors.black45,
-                    onPressed: () => GlobalPlayback.instance.stop(),
-                  ),
-                ],
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: theme.primary)),
+                ),
+              ),
+              // Крестик — справа
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close, size: 18),
+                color: theme.isDark ? Colors.white54 : Colors.black45,
+                onPressed: () => GlobalPlayback.instance.stop(),
               ),
             ],
           ),
