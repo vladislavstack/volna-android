@@ -188,8 +188,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _sendFromGallery() async {
     // Мультивыбор: 1 фото — редактор, несколько — альбом в одном сообщении
-    final picked = await _picker.pickMultipleImages(
-        source: ImageSource.gallery, limit: 10);
+    final picked =
+        await _picker.pickMultiImage(source: ImageSource.gallery, limit: 10);
     if (picked.isEmpty) return;
     if (picked.length > 1) {
       setState(() => _sendingMedia = true);
