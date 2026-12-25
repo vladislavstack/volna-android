@@ -304,7 +304,7 @@ class _SnowPainter extends CustomPainter {
           ..color = (i.isEven
                   ? theme.primary
                   : (theme.isDark ? Colors.white : theme.secondary))
-              .withValues(alpha: 0.6),
+              .withValues(alpha: 0.42),
       );
     }
   }
@@ -409,8 +409,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   backgroundColor: theme.scaffoldBg,
                   flexibleSpace: const WinterHeaderSnow(),
                   title: const AnimatedConnectionTitle(),
+                  leadingWidth: 62,
+                  titleSpacing: 0,
                   leading: _idx == 0
-                      ? MeAvatarBadge(onTap: () => setState(() => _idx = 3))
+                      ? Padding(
+                          padding: const EdgeInsets.only(left: 10),
+                          child: Center(
+                              child: MeAvatarBadge(
+                                  onTap: () => setState(() => _idx = 3))),
+                        )
                       : null,
                   actions: [
                     IconButton(
@@ -1854,7 +1861,6 @@ class _MeAvatarBadgeState extends State<MeAvatarBadge>
           child: Container(
             width: 38,
             height: 38,
-            margin: const EdgeInsets.only(right: 6),
             padding: const EdgeInsets.all(2),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
