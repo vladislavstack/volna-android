@@ -780,8 +780,8 @@ class ChatsTab extends StatelessWidget {
       return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
     if (kind == 'messagePhoto') return '🖼 Фотография';
     if (kind == 'messageVoiceNote') return '🎤 Голосовое сообщение';
-    if (kind == 'messageVideoNote') return ' Видеосообщение';
-    return 'Вложение';
+    if (kind == 'messageVideoNote') return '⭕ Видеосообщение';
+    return '📎 Вложение';
   }
 
   bool _isPeerOnline(Map<String, dynamic> chat) {
