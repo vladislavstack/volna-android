@@ -776,16 +776,29 @@ class _ChatScreenState extends State<ChatScreen> {
             margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
             constraints: BoxConstraints(
                 maxWidth: MediaQuery.of(context).size.width * 0.78),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              gradient: _highlightedMsgId == id
-                  ? LinearGradient(colors: [theme.primary, theme.primary])
-                  : LinearGradient(
-                      colors: me
-                          ? theme.myBubbleGradient
-                          : theme.peerBubbleGradient),
-              borderRadius: BorderRadius.circular(cfg.bubbleRadius),
-            ),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            decoration: _highlightedMsgId == id
+                ? BoxDecoration(
+                    color: theme.primary,
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(cfg.bubbleRadius),
+                      topRight: Radius.circular(cfg.bubbleRadius),
+                      bottomLeft: Radius.circular(me ? cfg.bubbleRadius : 5),
+                      bottomRight: Radius.circular(me ? 5 : cfg.bubbleRadius),
+                    ),
+                  )
+                : BoxDecoration(
+                    gradient: me
+                        ? LinearGradient(colors: theme.myBubbleGradient)
+                        : null,
+                    color: me ? null : theme.peerBubbleGradient.first,
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(cfg.bubbleRadius),
+                      topRight: Radius.circular(cfg.bubbleRadius),
+                      bottomLeft: Radius.circular(me ? cfg.bubbleRadius : 5),
+                      bottomRight: Radius.circular(me ? 5 : cfg.bubbleRadius),
+                    ),
+                  ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
