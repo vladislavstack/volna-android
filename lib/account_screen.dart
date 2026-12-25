@@ -22,8 +22,10 @@ class _AccountScreenState extends State<AccountScreen> {
   void initState() {
     super.initState();
     final u = tgService.currentUser;
-    _firstNameCtrl = TextEditingController(text: u?['first_name']?.toString() ?? '');
-    _lastNameCtrl = TextEditingController(text: u?['last_name']?.toString() ?? '');
+    _firstNameCtrl =
+        TextEditingController(text: u?['first_name']?.toString() ?? '');
+    _lastNameCtrl =
+        TextEditingController(text: u?['last_name']?.toString() ?? '');
     _bioCtrl = TextEditingController();
     _bioCtrl.addListener(() => setState(() {}));
     final int meId = (tgService.currentUser?['id'] ?? 0) as int;
@@ -68,10 +70,12 @@ class _AccountScreenState extends State<AccountScreen> {
         content: TextField(
           controller: ctrl,
           autofocus: true,
-          decoration: const InputDecoration(prefixText: '@', hintText: 'username'),
+          decoration:
+              const InputDecoration(prefixText: '@', hintText: 'username'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: VolnaThemeManager.instance.current.primary,
@@ -114,7 +118,8 @@ class _AccountScreenState extends State<AccountScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: theme.surfaceBg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(18),
@@ -122,17 +127,23 @@ class _AccountScreenState extends State<AccountScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Личный канал', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.primary)),
+              Text('Личный канал',
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: theme.primary)),
               const SizedBox(height: 8),
               if (channels.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('У вас пока нет публичных каналов в списке чатов.'),
+                  child:
+                      Text('У вас пока нет публичных каналов в списке чатов.'),
                 )
               else
                 ...channels.map((ch) => ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.campaign_outlined, color: Color(0xFFF59E0B)),
+                      leading: const Icon(Icons.campaign_outlined,
+                          color: Color(0xFFF59E0B)),
                       title: Text(ch['title']?.toString() ?? 'Канал'),
                       onTap: () {
                         final int cId = ch['id'] as int;
@@ -165,19 +176,30 @@ class _AccountScreenState extends State<AccountScreen> {
         final theme = VolnaThemeManager.instance.current;
         final subColor = theme.isDark ? Colors.white54 : Colors.black54;
         final u = tgService.currentUser;
-        final fullName = '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'.trim();
+        final fullName =
+            '${u?['first_name'] ?? 'Пользователь'} ${u?['last_name'] ?? ''}'
+                .trim();
         final phone = u?['phone_number']?.toString() ?? '';
-        final username = u?['usernames']?['editable_username']?.toString() ?? '';
-        final avatar = tgService.getFilePath(u?['profile_photo']?['small'] as Map<String, dynamic>?);
-        final int remainingBio = (140 - _bioCtrl.text.length).clamp(0, 140) as int;
+        final username =
+            u?['usernames']?['editable_username']?.toString() ?? '';
+        final avatar = tgService.getFilePath(
+            u?['profile_photo']?['small'] as Map<String, dynamic>?);
+        final int remainingBio =
+            (140 - _bioCtrl.text.length).clamp(0, 140) as int;
 
         final personalChannelTitle = _personalChatId == null
             ? 'Добавить'
-            : (tgService.chats.cast<Map<String, dynamic>?>().firstWhere((c) => c?['id'] == _personalChatId, orElse: () => null)?['title']?.toString() ?? 'Выбран');
+            : (tgService.chats
+                    .cast<Map<String, dynamic>?>()
+                    .firstWhere((c) => c?['id'] == _personalChatId,
+                        orElse: () => null)?['title']
+                    ?.toString() ??
+                'Выбран');
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Аккаунт', style: TextStyle(fontWeight: FontWeight.bold)),
+            title: const Text('Аккаунт',
+                style: TextStyle(fontWeight: FontWeight.bold)),
             actions: [
               IconButton(
                 icon: Icon(Icons.check, color: theme.primary),
@@ -193,19 +215,70 @@ class _AccountScreenState extends State<AccountScreen> {
               Center(
                 child: GestureDetector(
                   onTap: () async {
-                    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90);
-                    if (picked != null) {
-                      tgService.setProfilePhoto(picked.path);
-                      if (mounted) setState(() {});
-                    }
+                    final theme = VolnaThemeManager.instance.current;
+                    await showModalBottomSheet(
+                      context: context,
+                      backgroundColor:
+                          theme.isDark ? theme.surfaceBg : Colors.white,
+                      shape: const RoundedRectangleBorder(
+                        borderRadius:
+                            BorderRadius.vertical(top: Radius.circular(20)),
+                      ),
+                      builder: (ctx) => SafeArea(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(height: 10),
+                            ListTile(
+                              leading: Icon(Icons.photo_outlined,
+                                  color: theme.primary),
+                              title: const Text('Фото профиля'),
+                              onTap: () => Navigator.pop(ctx, 'photo'),
+                            ),
+                            ListTile(
+                              leading: Icon(Icons.videocam_outlined,
+                                  color: theme.primary),
+                              subtitle: const Text(
+                                  'Живая аватарка: короткое видео (до 10 секунд)',
+                                  style: TextStyle(fontSize: 12)),
+                              title: const Text('Видео-аватарка'),
+                              onTap: () => Navigator.pop(ctx, 'video'),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                        ),
+                      ),
+                    ).then((choice) async {
+                      if (choice == 'photo') {
+                        final picked = await ImagePicker().pickImage(
+                            source: ImageSource.gallery, imageQuality: 90);
+                        if (picked != null) {
+                          tgService.setProfilePhoto(picked.path);
+                          if (mounted) setState(() {});
+                        }
+                      } else if (choice == 'video') {
+                        final picked = await ImagePicker().pickVideo(
+                            source: ImageSource.gallery,
+                            maxDuration: const Duration(seconds: 10));
+                        if (picked != null) {
+                          tgService.setProfilePhotoAnimated(picked.path);
+                          if (mounted) setState(() {});
+                        }
+                      }
+                    });
                   },
                   child: CircleAvatar(
                     radius: 46,
                     backgroundColor: theme.primary.withValues(alpha: 0.2),
-                    backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
+                    backgroundImage:
+                        avatar != null ? FileImage(File(avatar)) : null,
                     child: avatar == null
-                        ? Text(fullName.isNotEmpty ? fullName[0].toUpperCase() : 'V',
-                            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold))
+                        ? Text(
+                            fullName.isNotEmpty
+                                ? fullName[0].toUpperCase()
+                                : 'V',
+                            style: const TextStyle(
+                                fontSize: 30, fontWeight: FontWeight.bold))
                         : null,
                   ),
                 ),
@@ -213,7 +286,8 @@ class _AccountScreenState extends State<AccountScreen> {
               Center(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 6, bottom: 10),
-                  child: Text('Нажмите на фото, чтобы сменить', style: TextStyle(color: subColor, fontSize: 12)),
+                  child: Text('Нажмите на фото, чтобы сменить',
+                      style: TextStyle(color: subColor, fontSize: 12)),
                 ),
               ),
               // Карточка: Ваше имя и Фамилия
@@ -222,20 +296,29 @@ class _AccountScreenState extends State<AccountScreen> {
                 decoration: BoxDecoration(
                   color: theme.surfaceBg,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: theme.isDark ? Colors.white10 : Colors.black12),
+                  border: Border.all(
+                      color: theme.isDark ? Colors.white10 : Colors.black12),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Ваше имя', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 13)),
+                    Text('Ваше имя',
+                        style: TextStyle(
+                            color: theme.primary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13)),
                     TextField(
                       controller: _firstNameCtrl,
-                      decoration: const InputDecoration(hintText: 'Имя', border: InputBorder.none),
+                      decoration: const InputDecoration(
+                          hintText: 'Имя', border: InputBorder.none),
                     ),
-                    Divider(height: 1, color: theme.isDark ? Colors.white10 : Colors.black12),
+                    Divider(
+                        height: 1,
+                        color: theme.isDark ? Colors.white10 : Colors.black12),
                     TextField(
                       controller: _lastNameCtrl,
-                      decoration: const InputDecoration(hintText: 'Фамилия', border: InputBorder.none),
+                      decoration: const InputDecoration(
+                          hintText: 'Фамилия', border: InputBorder.none),
                     ),
                   ],
                 ),
@@ -248,7 +331,8 @@ class _AccountScreenState extends State<AccountScreen> {
                 decoration: BoxDecoration(
                   color: theme.surfaceBg,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: theme.isDark ? Colors.white10 : Colors.black12),
+                  border: Border.all(
+                      color: theme.isDark ? Colors.white10 : Colors.black12),
                 ),
                 child: Row(
                   children: [
@@ -265,13 +349,15 @@ class _AccountScreenState extends State<AccountScreen> {
                         ),
                       ),
                     ),
-                    Text('$remainingBio', style: TextStyle(color: subColor, fontSize: 13)),
+                    Text('$remainingBio',
+                        style: TextStyle(color: subColor, fontSize: 13)),
                   ],
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-                child: Text('Напишите немного о себе.', style: TextStyle(color: subColor, fontSize: 12.5)),
+                child: Text('Напишите немного о себе.',
+                    style: TextStyle(color: subColor, fontSize: 12.5)),
               ),
 
               // Карточка: Информация о Вас
@@ -279,37 +365,52 @@ class _AccountScreenState extends State<AccountScreen> {
                 decoration: BoxDecoration(
                   color: theme.surfaceBg,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: theme.isDark ? Colors.white10 : Colors.black12),
+                  border: Border.all(
+                      color: theme.isDark ? Colors.white10 : Colors.black12),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                      child: Text('Информация о Вас', style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold, fontSize: 13.5)),
+                      child: Text('Информация о Вас',
+                          style: TextStyle(
+                              color: theme.primary,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5)),
                     ),
                     ListTile(
                       leading: _badge(Icons.phone, const Color(0xFF22C55E)),
-                      title: Text(phone.isNotEmpty ? '+$phone' : 'Номер скрыт', style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('Нажмите, чтобы скопировать номер телефона', style: TextStyle(color: subColor, fontSize: 12)),
+                      title: Text(phone.isNotEmpty ? '+$phone' : 'Номер скрыт',
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                          'Нажмите, чтобы скопировать номер телефона',
+                          style: TextStyle(color: subColor, fontSize: 12)),
                       onTap: () {
                         if (phone.isNotEmpty) {
                           Clipboard.setData(ClipboardData(text: '+$phone'));
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Номер скопирован')));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('Номер скопирован')));
                         }
                       },
                     ),
                     ListTile(
-                      leading: _badge(Icons.alternate_email, const Color(0xFFF59E0B)),
+                      leading: _badge(
+                          Icons.alternate_email, const Color(0xFFF59E0B)),
                       title: Text(
-                        username.isNotEmpty ? '@$username' : 'Добавить имя пользователя',
+                        username.isNotEmpty
+                            ? '@$username'
+                            : 'Добавить имя пользователя',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       onTap: () => _editUsernameDialog(username),
                     ),
                     ListTile(
-                      leading: _badge(Icons.cake_outlined, const Color(0xFF3B82F6)),
-                      title: Text(_birthText, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      leading:
+                          _badge(Icons.cake_outlined, const Color(0xFF3B82F6)),
+                      title: Text(_birthText,
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
                       onTap: _pickBirthday,
                     ),
                   ],
@@ -328,34 +429,51 @@ class _AccountScreenState extends State<AccountScreen> {
                 decoration: BoxDecoration(
                   color: theme.surfaceBg,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: theme.isDark ? Colors.white10 : Colors.black12),
+                  border: Border.all(
+                      color: theme.isDark ? Colors.white10 : Colors.black12),
                 ),
                 child: Column(
                   children: [
                     ListTile(
                       leading: _badge(Icons.campaign, const Color(0xFFF59E0B)),
-                      title: const Text('Личный канал', style: TextStyle(fontWeight: FontWeight.w600)),
-                      trailing: Text(personalChannelTitle, style: TextStyle(color: theme.primary, fontWeight: FontWeight.bold)),
+                      title: const Text('Личный канал',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      trailing: Text(personalChannelTitle,
+                          style: TextStyle(
+                              color: theme.primary,
+                              fontWeight: FontWeight.bold)),
                       onTap: _pickPersonalChannel,
                     ),
                     ListTile(
-                      leading: _badge(Icons.auto_awesome, const Color(0xFFA855F7)),
+                      leading:
+                          _badge(Icons.auto_awesome, const Color(0xFFA855F7)),
                       title: Row(
                         children: [
-                          const Text('Автоматизация чатов', style: TextStyle(fontWeight: FontWeight.w600)),
+                          const Text('Автоматизация чатов',
+                              style: TextStyle(fontWeight: FontWeight.w600)),
                           const SizedBox(width: 8),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(color: theme.primary, borderRadius: BorderRadius.circular(6)),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                                color: theme.primary,
+                                borderRadius: BorderRadius.circular(6)),
                             child: Text(
                               'NEW',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: theme.isDark ? Colors.black : Colors.white),
+                              style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: theme.isDark
+                                      ? Colors.black
+                                      : Colors.white),
                             ),
                           ),
                         ],
                       ),
                       onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Подключение бизнес-ботов скоро появится в Volna')),
+                        const SnackBar(
+                            content: Text(
+                                'Подключение бизнес-ботов скоро появится в Volna')),
                       ),
                     ),
                   ],
@@ -374,25 +492,38 @@ class _AccountScreenState extends State<AccountScreen> {
                 decoration: BoxDecoration(
                   color: theme.surfaceBg,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: theme.isDark ? Colors.white10 : Colors.black12),
+                  border: Border.all(
+                      color: theme.isDark ? Colors.white10 : Colors.black12),
                 ),
                 child: Column(
                   children: [
                     ListTile(
-                      leading: Icon(Icons.person_add_alt_1_outlined, color: theme.primary),
-                      title: Text('Добавить аккаунт', style: TextStyle(color: theme.primary, fontWeight: FontWeight.w600)),
+                      leading: Icon(Icons.person_add_alt_1_outlined,
+                          color: theme.primary),
+                      title: Text('Добавить аккаунт',
+                          style: TextStyle(
+                              color: theme.primary,
+                              fontWeight: FontWeight.w600)),
                       onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Мультиаккаунт: используйте «Выход» для смены номера')),
+                        const SnackBar(
+                            content: Text(
+                                'Мультиаккаунт: используйте «Выход» для смены номера')),
                       ),
                     ),
                     ListTile(
                       leading: CircleAvatar(
                         radius: 18,
                         backgroundColor: theme.secondary.withValues(alpha: 0.3),
-                        backgroundImage: avatar != null ? FileImage(File(avatar)) : null,
-                        child: avatar == null ? Text(fullName.isNotEmpty ? fullName[0].toUpperCase() : 'V') : null,
+                        backgroundImage:
+                            avatar != null ? FileImage(File(avatar)) : null,
+                        child: avatar == null
+                            ? Text(fullName.isNotEmpty
+                                ? fullName[0].toUpperCase()
+                                : 'V')
+                            : null,
                       ),
-                      title: Text(fullName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      title: Text(fullName,
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
                       trailing: Icon(Icons.chevron_right, color: subColor),
                       onTap: () => Navigator.pop(context),
                     ),
@@ -406,11 +537,15 @@ class _AccountScreenState extends State<AccountScreen> {
                 decoration: BoxDecoration(
                   color: theme.surfaceBg,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: Colors.redAccent.withValues(alpha: 0.35)),
+                  border: Border.all(
+                      color: Colors.redAccent.withValues(alpha: 0.35)),
                 ),
                 child: ListTile(
                   leading: const Icon(Icons.logout, color: Colors.redAccent),
-                  title: const Text('Выход', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                  title: const Text('Выход',
+                      style: TextStyle(
+                          color: Colors.redAccent,
+                          fontWeight: FontWeight.bold)),
                   onTap: () {
                     Navigator.pop(context);
                     tgService.logOut();
