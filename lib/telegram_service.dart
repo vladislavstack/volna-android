@@ -548,6 +548,8 @@ class TelegramService extends ChangeNotifier {
       }
       notifyListeners();
     } else if (type == 'stickerSets') {
+      // Ответ getAllInstalledStickerSets (есть не во всех версиях TDLib).
+      // id набора — int64 и приходит СТРОКОЙ, парсим безопасно.
       final List<Map<String, dynamic>> incoming =
           (u['sets'] as List<dynamic>? ?? [])
               .map((e) => Map<String, dynamic>.from(e as Map))
@@ -557,23 +559,58 @@ class TelegramService extends ChangeNotifier {
       final Map<int, Map<String, dynamic>> merged = {};
       for (final st in [...stickerSets, ...incoming]) {
         final bool anim = st['sticker_type']?['@type'] == 'stickerTypeAnimated';
-        if (anim == isAnimated) merged[st['id'] as int] = st;
+        if (anim == isAnimated) merged[_int64Of(st['id'])] = st;
       }
       stickerSets = merged.values.toList();
-      for (final st in stickerSets.take(6)) {
-        _send({'@type': 'getStickerSet', 'set_id': st['id']});
+      for (final st in stickerSets) {
+        st['id'] = _int64Of(st['id']);
+      }
+      _loadMissingStickerSets();
+      notifyListeners();
+    } else if (type == 'stickerSetIds') {
+      // Ответ getInstalledStickerSets — список id наборов (в любой TDLib).
+      // Добираем каждый набор целиком.
+      int requested = 0;
+      for (final raw in (u['sticker_set_ids'] as List<dynamic>? ?? [])) {
+        if (requested >= 60) break;
+        final int sid = _int64Of(raw);
+        if (sid <= 0) continue;
+        final known = stickerSets
+            .any((s) => _int64Of(s['id']) == sid && s['stickers'] != null);
+        if (!known) {
+          _send({'@type': 'getStickerSet', 'set_id': sid});
+          requested++;
+        }
       }
       notifyListeners();
     } else if (type == 'stickerSet') {
-      final idx = stickerSets.indexWhere((s) => s['id'] == (u['id'] ?? 0));
-      if (idx >= 0) {
-        stickerSets[idx]['stickers'] = u['stickers'];
+      // id набора — строка (int64): сравнение только через _int64Of,
+      // иначе набор не найдётся и стикеры не отрисуются.
+      final int sid = _int64Of(u['id']);
+      if (sid > 0) {
+        final obj = Map<String, dynamic>.from(u);
+        obj['id'] = sid;
+        final idx = stickerSets.indexWhere((s) => _int64Of(s['id']) == sid);
+        if (idx >= 0) {
+          stickerSets[idx] = obj;
+        } else {
+          stickerSets.add(obj);
+        }
+        // Превью стикеров качаем сразу, чтобы панель показала картинки
+        for (final stRaw in (u['stickers'] as List<dynamic>? ?? []).take(30)) {
+          final st = stRaw as Map<String, dynamic>?;
+          getFilePath(st?['thumbnail']?['file'] as Map<String, dynamic>?);
+        }
         notifyListeners();
       }
     } else if (type == 'animations') {
       savedAnimations = (u['animations'] as List<dynamic>? ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+      // Превью GIF качаем сразу
+      for (final a in savedAnimations.take(24)) {
+        getFilePath(a['thumbnail']?['file'] as Map<String, dynamic>?);
+      }
       notifyListeners();
     } else if (type == 'updateFile') {
       final file = u['file'] as Map<String, dynamic>?;
@@ -1054,6 +1091,10 @@ class TelegramService extends ChangeNotifier {
       _send({
         '@type': 'getInstalledStickerSets',
         'sticker_type': {'@type': 'stickerTypeRegular'}
+      });
+      _send({
+        '@type': 'getInstalledStickerSets',
+        'sticker_type': {'@type': 'stickerTypeAnimated'}
       });
       _send({'@type': 'getSavedAnimations'});
     });
@@ -1659,15 +1700,38 @@ class TelegramService extends ChangeNotifier {
 
   // Загружаем установленные наборы стикеров (обычные и анимированные) и сохранённые GIF
   void loadStickerSets() {
+    // Надёжная схема для любой версии TDLib: сначала список id наборов
+    // (getInstalledStickerSets -> stickerSetIds), затем каждый набор
+    // целиком через getStickerSet. GIF берутся из getSavedAnimations.
     _send({
-      '@type': 'getAllInstalledStickerSets',
+      '@type': 'getInstalledStickerSets',
       'sticker_type': {'@type': 'stickerTypeRegular'}
     });
     _send({
-      '@type': 'getAllInstalledStickerSets',
+      '@type': 'getInstalledStickerSets',
       'sticker_type': {'@type': 'stickerTypeAnimated'}
     });
-    _send({'@type': 'getAllSavedAnimations'});
+    _send({'@type': 'getSavedAnimations'});
+  }
+
+  // Добираем наборы, у которых ещё нет стикеров (не больше 40 за раз)
+  void _loadMissingStickerSets() {
+    int requested = 0;
+    for (final st in stickerSets) {
+      if (st['stickers'] != null) continue;
+      final int sid = _int64Of(st['id']);
+      if (sid <= 0) continue;
+      if (requested >= 40) break;
+      _send({'@type': 'getStickerSet', 'set_id': sid});
+      requested++;
+    }
+  }
+
+  /// Безопасное чтение int64/int53: TDLib присылает такие числа строками.
+  int _int64Of(dynamic v) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    return int.tryParse(v?.toString() ?? '') ?? 0;
   }
 
   // ===== Сохранить в Избранное (Saved Messages) =====
