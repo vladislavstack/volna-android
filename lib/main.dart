@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:dynamic_color/dynamic_color.dart';
+import 'package:flutter/services.dart';
 import 'telegram_service.dart';
 import 'auth_flow.dart';
 import 'main_screens.dart';
@@ -284,6 +285,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   backgroundColor: theme.scaffoldBg,
                   flexibleSpace: const WinterHeaderSnow(),
                   title: const AnimatedConnectionTitle(),
+                  leading: _idx == 0
+                      ? MeAvatarBadge(onTap: () => setState(() => _idx = 3))
+                      : null,
                   actions: [
                     IconButton(
                       icon: Icon(Icons.search,
@@ -338,32 +342,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               alignment: Alignment.bottomCenter,
               clipBehavior: Clip.hardEdge,
               decoration: const BoxDecoration(),
-              child: NavigationBar(
-                backgroundColor: theme.isDark ? theme.surfaceBg : Colors.white,
-                indicatorColor: theme.primary.withValues(alpha: 0.18),
+              child: VolnaNavBar(
                 selectedIndex: _idx,
-                onDestinationSelected: (i) {
+                background: theme.isDark ? theme.surfaceBg : Colors.white,
+                accent: theme.primary,
+                inactive: theme.isDark
+                    ? Colors.white.withValues(alpha: 0.55)
+                    : Colors.black.withValues(alpha: 0.45),
+                onSelected: (i) {
                   hideNavNotifier.value = false;
                   setState(() => _idx = i);
                 },
-                destinations: const [
-                  NavigationDestination(
-                      icon: Icon(Icons.chat_bubble_outline),
-                      selectedIcon: Icon(Icons.chat_bubble),
-                      label: 'Чаты'),
-                  NavigationDestination(
-                      icon: Icon(Icons.contacts_outlined),
-                      selectedIcon: Icon(Icons.contacts),
-                      label: 'Контакты'),
-                  NavigationDestination(
-                      icon: Icon(Icons.settings_outlined),
-                      selectedIcon: Icon(Icons.settings),
-                      label: 'Настройки'),
-                  NavigationDestination(
-                      icon: Icon(Icons.person_outline),
-                      selectedIcon: Icon(Icons.person),
-                      label: 'Профиль'),
-                ],
               ),
             ),
           ),
@@ -398,14 +387,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             setState(() => _fabOpen = false);
             showCreateGroupDialog(context, isChannel: true);
           }),
-          FloatingActionButton(
-            backgroundColor: theme.primary,
-            foregroundColor: fg,
-            onPressed: () => setState(() => _fabOpen = !_fabOpen),
-            child: AnimatedRotation(
-              turns: _fabOpen ? 0.125 : 0,
-              duration: const Duration(milliseconds: 200),
-              child: Icon(_fabOpen ? Icons.close : Icons.edit),
+          TapScale(
+            scale: 0.88,
+            child: FloatingActionButton(
+              backgroundColor: theme.primary,
+              foregroundColor: fg,
+              onPressed: () => setState(() => _fabOpen = !_fabOpen),
+              child: AnimatedRotation(
+                turns: _fabOpen ? 0.125 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: Icon(_fabOpen ? Icons.close : Icons.edit),
+              ),
             ),
           ),
         ],
@@ -446,12 +438,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                         fontSize: 12.5, fontWeight: FontWeight.w600)),
               ),
               const SizedBox(width: 8),
-              FloatingActionButton.small(
-                heroTag: 'fab_opt_$index',
-                backgroundColor: theme.secondary,
-                foregroundColor: theme.isDark ? Colors.black : Colors.white,
-                onPressed: onTap,
-                child: Icon(icon, size: 20),
+              TapScale(
+                scale: 0.84,
+                child: FloatingActionButton.small(
+                  heroTag: 'fab_opt_$index',
+                  backgroundColor: theme.secondary,
+                  foregroundColor: theme.isDark ? Colors.black : Colors.white,
+                  onPressed: onTap,
+                  child: Icon(icon, size: 20),
+                ),
               ),
             ],
           ),
@@ -1482,6 +1477,244 @@ class _VolnaSplashState extends State<VolnaSplash>
 }
 
 // ================= Скелетоны загрузки =================
+
+// ===== Живые элементы интерфейса =====
+
+// Пружинящая обёртка: сжимается при нажатии, лёгкая вибрация, эластичный возврат
+class TapScale extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final double scale;
+  const TapScale(
+      {super.key, required this.child, this.onTap, this.scale = 0.92});
+  @override
+  State<TapScale> createState() => _TapScaleState();
+}
+
+class _TapScaleState extends State<TapScale> {
+  bool _down = false;
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) {
+        HapticFeedback.lightImpact();
+        setState(() => _down = true);
+      },
+      onTapUp: (_) => setState(() => _down = false),
+      onTapCancel: () => setState(() => _down = false),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: _down ? widget.scale : 1.0,
+        duration: const Duration(milliseconds: 190),
+        curve: _down ? Curves.easeOut : Curves.easeOutBack,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+// Пульсирующая иконка — для активных состояний (запись голоса, отправка)
+class PulseIcon extends StatefulWidget {
+  final Widget child;
+  final double min;
+  final double max;
+  final Duration period;
+  const PulseIcon(
+      {super.key,
+      required this.child,
+      this.min = 1.0,
+      this.max = 1.14,
+      this.period = const Duration(milliseconds: 850)});
+  @override
+  State<PulseIcon> createState() => _PulseIconState();
+}
+
+class _PulseIconState extends State<PulseIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: widget.period)
+        ..repeat(reverse: true);
+  late final Animation<double> _a =
+      Tween<double>(begin: widget.min, end: widget.max)
+          .animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut));
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ScaleTransition(scale: _a, child: widget.child);
+}
+
+// Живая аватар-зона в шапке списка чатов: вращающееся кольцо + пружина
+class MeAvatarBadge extends StatefulWidget {
+  final VoidCallback onTap;
+  const MeAvatarBadge({super.key, required this.onTap});
+  @override
+  State<MeAvatarBadge> createState() => _MeAvatarBadgeState();
+}
+
+class _MeAvatarBadgeState extends State<MeAvatarBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ring =
+      AnimationController(vsync: this, duration: const Duration(seconds: 7))
+        ..repeat();
+
+  @override
+  void dispose() {
+    _ring.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = VolnaThemeManager.instance.current;
+    return ListenableBuilder(
+      listenable: tgService,
+      builder: (context, _) {
+        final me = tgService.currentUser;
+        final file = (me?['photo'] as Map<String, dynamic>?)?['small']
+            as Map<String, dynamic>?;
+        final path = tgService.getFilePath(file);
+        final exists = path != null && File(path).existsSync();
+        return TapScale(
+          scale: 0.86,
+          onTap: widget.onTap,
+          child: Container(
+            width: 38,
+            height: 38,
+            margin: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: SweepGradient(
+                colors: [theme.primary, theme.secondary, theme.primary],
+                transform: GradientRotation(_ring.value * 2 * 3.14159),
+              ),
+            ),
+            child: CircleAvatar(
+              radius: 17,
+              backgroundColor:
+                  theme.isDark ? const Color(0xFF1A1E2E) : Colors.white,
+              backgroundImage: exists ? FileImage(File(path)) : null,
+              child: exists
+                  ? null
+                  : Icon(Icons.person, size: 20, color: theme.primary),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// Живая нижняя навигация: пружинящие иконки, pill-индикатор, подкрутка при смене
+class VolnaNavBar extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final Color background;
+  final Color accent;
+  final Color inactive;
+  const VolnaNavBar(
+      {super.key,
+      required this.selectedIndex,
+      required this.onSelected,
+      required this.background,
+      required this.accent,
+      required this.inactive});
+
+  static const List<({IconData rest, IconData active, String label})> _items = [
+    (rest: Icons.chat_bubble_outline, active: Icons.chat_bubble, label: 'Чаты'),
+    (rest: Icons.contacts_outlined, active: Icons.contacts, label: 'Контакты'),
+    (rest: Icons.settings_outlined, active: Icons.settings, label: 'Настройки'),
+    (rest: Icons.person_outline, active: Icons.person, label: 'Профиль'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: background,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 62,
+          child: Row(
+            children: [
+              for (int i = 0; i < _items.length; i++)
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onSelected(i),
+                    child: TapScale(
+                      scale: 0.86,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 56,
+                            height: 30,
+                            child:
+                                Stack(alignment: Alignment.center, children: [
+                              AnimatedContainer(
+                                width: selectedIndex == i ? 56 : 24,
+                                height: 30,
+                                duration: const Duration(milliseconds: 260),
+                                curve: Curves.easeOutCubic,
+                                decoration: BoxDecoration(
+                                  color: selectedIndex == i
+                                      ? accent.withValues(alpha: 0.16)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(15),
+                                ),
+                              ),
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 260),
+                                transitionBuilder: (child, anim) =>
+                                    RotationTransition(
+                                  turns: Tween<double>(begin: -0.18, end: 0)
+                                      .animate(anim),
+                                  child: ScaleTransition(
+                                      scale: anim.drive(
+                                          Tween<double>(begin: 0.55, end: 1.0)),
+                                      child: child),
+                                ),
+                                child: Icon(
+                                  selectedIndex == i
+                                      ? _items[i].active
+                                      : _items[i].rest,
+                                  key: ValueKey('nav_${i}_$selectedIndex'),
+                                  color: selectedIndex == i ? accent : inactive,
+                                  size: 24,
+                                ),
+                              ),
+                            ]),
+                          ),
+                          Text(
+                            _items[i].label,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: selectedIndex == i ? accent : inactive,
+                              fontWeight: selectedIndex == i
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class SkeletonList extends StatelessWidget {
   const SkeletonList({super.key});
