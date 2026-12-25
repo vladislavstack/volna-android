@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:video_player/video_player.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:record/record.dart';
@@ -330,6 +332,12 @@ class _ChatScreenState extends State<ChatScreen> {
       if (animated) {
         final stickerPath =
             tgService.getFilePath(st?['sticker'] as Map<String, dynamic>?);
+        if (st?['is_video'] == true) {
+          // Видео-стикеры приходят как .webm — их умеет video_player.
+          return stickerPath != null
+              ? _GifPlayer(path: stickerPath, width: 135, isSticker: true)
+              : emojiFallback;
+        }
         return AnimatedStickerWidget(
             path: stickerPath, emoji: st?['emoji']?.toString() ?? '😊');
       }
@@ -346,7 +354,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final localPath = tgService
           .getFilePath(c?['animation']?['animation'] as Map<String, dynamic>?);
       return localPath != null
-          ? Image.file(File(localPath), width: 210, fit: BoxFit.cover)
+          ? _GifPlayer(path: localPath, width: 210)
           : const Text('👾 GIF-анимация');
     }
     if (kind == 'messageVoiceNote') {
@@ -380,16 +388,21 @@ class _ChatScreenState extends State<ChatScreen> {
       final doc = c?['document'] as Map<String, dynamic>?;
       final fName = doc?['file_name']?.toString() ?? 'Документ';
       tgService.getFilePath(doc?['document'] as Map<String, dynamic>?);
-      return Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.insert_drive_file_rounded, color: theme.primary, size: 28),
-        const SizedBox(width: 8),
-        ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 220),
-            child: Text(fName,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600))),
-      ]);
+      return GestureDetector(
+        onTap: () => _openDocument(doc, fName),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.insert_drive_file_rounded, color: theme.primary, size: 28),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(fName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600))),
+          const SizedBox(width: 6),
+          Icon(Icons.open_in_new, size: 16, color: theme.primary),
+        ]),
+      );
     }
     if (kind == 'messageAudio') {
       final aud = c?['audio'] as Map<String, dynamic>?;
@@ -412,6 +425,28 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     return Text(_extractCaptionOrText(msg),
         style: TextStyle(fontSize: cfg.messageFontSize));
+  }
+
+  /// Скачивает документ и открывает его системным просмотрщиком.
+  Future<void> _openDocument(Map<String, dynamic>? doc, String fName) async {
+    if (doc == null) return;
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 2),
+        content: Text('Скачиваю $fName...')));
+    final String? path = await tgService.ensureFileDownloaded(doc['document']);
+    if (!mounted) return;
+    if (path == null || path.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Не удалось скачать $fName — попробуй ещё раз')));
+      return;
+    }
+    try {
+      await OpenFilex.open(path);
+    } catch (_) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Нет приложения, которое открывает $fName')));
+    }
   }
 
   PreferredSizeWidget _buildTopBar(dynamic theme, String statusSub) {
@@ -1182,12 +1217,25 @@ class _ChatScreenState extends State<ChatScreen> {
             tgService.pinnedMessages[widget.chatId];
         final cfg = ChatAppearanceManager.instance;
         final BoxDecoration chatBg = _chatWallpaper(theme, cfg);
+        final bool pbActive = GlobalPlayback.instance.currentPath != null;
         return Scaffold(
-          appBar: _buildTopBar(
-              theme,
-              tgService.blockedByPeerChatIds.contains(widget.chatId)
-                  ? 'был(а) давно'
-                  : tgService.getChatSubtitle(chat)),
+          appBar: PreferredSize(
+            preferredSize:
+                Size.fromHeight(kToolbarHeight + (pbActive ? 60.0 : 0.0)),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (pbActive) PlaybackBanner(compact: false),
+                Expanded(
+                  child: _buildTopBar(
+                      theme,
+                      tgService.blockedByPeerChatIds.contains(widget.chatId)
+                          ? 'был(а) давно'
+                          : tgService.getChatSubtitle(chat)),
+                ),
+              ],
+            ),
+          ),
           body: Container(
             decoration: chatBg,
             child: Stack(
@@ -1378,8 +1426,6 @@ class _ChatScreenState extends State<ChatScreen> {
                               ),
                             ),
                     ),
-                    if (GlobalPlayback.instance.currentPath != null)
-                      PlaybackBanner(),
                     if (_replyingMessage != null)
                       ListTile(
                         dense: true,
@@ -1645,6 +1691,87 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Плеер GIF/видео-стикеров: зацикленное автоматическое видео.
+class _GifPlayer extends StatefulWidget {
+  final String path;
+  final double width;
+  final bool isSticker;
+  const _GifPlayer(
+      {required this.path, required this.width, this.isSticker = false});
+
+  @override
+  State<_GifPlayer> createState() => _GifPlayerState();
+}
+
+class _GifPlayerState extends State<_GifPlayer> {
+  VideoPlayerController? _ctrl;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _GifPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) _load();
+  }
+
+  Future<void> _load() async {
+    final c = VideoPlayerController.file(File(widget.path));
+    _ctrl = c;
+    try {
+      await c.initialize();
+      c.setLooping(true);
+      await c.setVolume(0.0);
+      await c.play();
+      if (mounted) setState(() => _ready = true);
+    } catch (_) {
+      if (mounted) setState(() => _ready = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _ctrl;
+    if (!_ready || c == null || !c.value.isInitialized) {
+      return SizedBox(
+        width: widget.width,
+        height: widget.width,
+        child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+    }
+    final double h = c.value.size.height > 0
+        ? c.value.size.width > 0
+            ? widget.width * c.value.size.height / c.value.size.width
+            : widget.width
+        : widget.width;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(widget.isSticker ? 12 : 14),
+      child: SizedBox(
+        width: widget.width,
+        height: h,
+        child: FittedBox(
+          fit: BoxFit.contain,
+          child: SizedBox(
+            width: c.value.size.width,
+            height: c.value.size.height,
+            child: VideoPlayer(c),
+          ),
+        ),
+      ),
     );
   }
 }
