@@ -906,12 +906,23 @@ class _ChatScreenState extends State<ChatScreen> {
                                 : Colors.black45)),
                     if (me) ...[
                       const SizedBox(width: 4),
-                      Icon(
-                        isRead ? Icons.done_all : Icons.done,
-                        size: 14,
-                        color: isRead
-                            ? theme.primary
-                            : (theme.isDark ? Colors.white38 : Colors.black38),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 260),
+                        transitionBuilder: (child, anim) => ScaleTransition(
+                          scale:
+                              anim.drive(Tween<double>(begin: 0.5, end: 1.0)),
+                          child: child,
+                        ),
+                        child: Icon(
+                          isRead ? Icons.done_all : Icons.done,
+                          key: ValueKey('chk_${msg['id']}_$isRead'),
+                          size: 14,
+                          color: isRead
+                              ? theme.primary
+                              : (theme.isDark
+                                  ? Colors.white38
+                                  : Colors.black38),
+                        ),
                       ),
                     ],
                   ],
@@ -1207,22 +1218,28 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                       child: Row(
                         children: [
-                          IconButton(
-                              icon: const Icon(Icons.emoji_emotions_outlined),
-                              onPressed: () => setState(
-                                  () => _showMediaPanel = !_showMediaPanel)),
-                          IconButton(
-                            icon: const Icon(Icons.attach_file),
-                            onPressed: () =>
-                                ChatFloatingMenus.showAttachmentSheet(
-                              context: context,
-                              onPickGallery: _sendFromGallery,
-                              onPickFile: _sendDocument,
-                              onPickMusic: _sendMusic,
-                              onSendLocation: _sendLocation,
-                              onSendContact: _sendContactDialog,
-                              onCreatePoll: _createPollDialog,
-                              onSendLink: _sendLinkDialog,
+                          TapScale(
+                            scale: 0.82,
+                            child: IconButton(
+                                icon: const Icon(Icons.emoji_emotions_outlined),
+                                onPressed: () => setState(
+                                    () => _showMediaPanel = !_showMediaPanel)),
+                          ),
+                          TapScale(
+                            scale: 0.82,
+                            child: IconButton(
+                              icon: const Icon(Icons.attach_file),
+                              onPressed: () =>
+                                  ChatFloatingMenus.showAttachmentSheet(
+                                context: context,
+                                onPickGallery: _sendFromGallery,
+                                onPickFile: _sendDocument,
+                                onPickMusic: _sendMusic,
+                                onSendLocation: _sendLocation,
+                                onSendContact: _sendContactDialog,
+                                onCreatePoll: _createPollDialog,
+                                onSendLink: _sendLinkDialog,
+                              ),
                             ),
                           ),
                           Expanded(
@@ -1236,64 +1253,93 @@ class _ChatScreenState extends State<ChatScreen> {
                                     color: Colors.redAccent,
                                     fontWeight: FontWeight.bold,
                                     fontSize: 12)),
-                            IconButton(
-                              tooltip: 'Отменить запись',
-                              icon: const Icon(Icons.delete_outline,
-                                  color: Colors.redAccent),
-                              onPressed: () =>
-                                  _finishVoiceCapture(discard: true),
+                            TapScale(
+                              scale: 0.82,
+                              child: IconButton(
+                                tooltip: 'Отменить запись',
+                                icon: const Icon(Icons.delete_outline,
+                                    color: Colors.redAccent),
+                                onPressed: () =>
+                                    _finishVoiceCapture(discard: true),
+                              ),
                             ),
-                            IconButton(
-                              tooltip: 'Отправить голосовое',
-                              icon: const Icon(Icons.send,
-                                  color: Color(0xFF00F5D4)),
-                              onPressed: () => _finishVoiceCapture(),
+                            PulseIcon(
+                              max: 1.22,
+                              period: const Duration(milliseconds: 700),
+                              child: IconButton(
+                                tooltip: 'Отправить голосовое',
+                                icon: const Icon(Icons.send,
+                                    color: Color(0xFF00F5D4)),
+                                onPressed: () => _finishVoiceCapture(),
+                              ),
                             ),
                           ] else ...[
-                            if (_msgCtrl.text.trim().isEmpty)
-                              IconButton(
-                                tooltip: 'Голосовое сообщение',
-                                icon: const Icon(Icons.mic_none_rounded),
-                                onPressed: _beginVoiceCapture,
-                              )
-                            else
-                              IconButton(
-                                icon: Icon(Icons.send, color: _accent),
-                                onPressed: () {
-                                  if (_editingMessage != null) {
-                                    final editKind =
-                                        (_editingMessage!['content']
-                                            as Map<String, dynamic>?)?['@type'];
-                                    if (editKind == 'messagePhoto') {
-                                      tgService.editMessageCaption(
-                                          widget.chatId,
-                                          _editingMessage!['id'] as int,
-                                          _msgCtrl.text);
-                                    } else {
-                                      tgService.editTextMessage(
-                                          widget.chatId,
-                                          _editingMessage!['id'] as int,
-                                          _msgCtrl.text);
-                                    }
-                                    setState(() => _editingMessage = null);
-                                  } else if (_replyingMessage != null) {
-                                    tgService.sendReplyMessage(
-                                        widget.chatId,
-                                        _msgCtrl.text,
-                                        _replyingMessage!['id'] as int);
-                                    setState(() => _replyingMessage = null);
-                                  } else {
-                                    tgService.sendTextMessage(
-                                        widget.chatId, _msgCtrl.text);
-                                  }
-                                  _msgCtrl.clear();
-                                },
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 220),
+                              transitionBuilder: (child, anim) =>
+                                  ScaleTransition(
+                                scale: anim.drive(
+                                    Tween<double>(begin: 0.55, end: 1.0)),
+                                child:
+                                    FadeTransition(opacity: anim, child: child),
                               ),
-                            IconButton(
-                              tooltip: 'Видеосообщение (кружок)',
-                              icon:
-                                  const Icon(Icons.video_camera_back_outlined),
-                              onPressed: _recordVideoCircle,
+                              child: TapScale(
+                                key: _msgCtrl.text.trim().isEmpty
+                                    ? const ValueKey('ic_mic')
+                                    : const ValueKey('ic_send'),
+                                scale: 0.8,
+                                child: _msgCtrl.text.trim().isEmpty
+                                    ? IconButton(
+                                        tooltip: 'Голосовое сообщение',
+                                        icon:
+                                            const Icon(Icons.mic_none_rounded),
+                                        onPressed: _beginVoiceCapture,
+                                      )
+                                    : IconButton(
+                                        icon: Icon(Icons.send, color: _accent),
+                                        onPressed: () {
+                                          if (_editingMessage != null) {
+                                            final editKind =
+                                                (_editingMessage!['content']
+                                                    as Map<String,
+                                                        dynamic>?)?['@type'];
+                                            if (editKind == 'messagePhoto') {
+                                              tgService.editMessageCaption(
+                                                  widget.chatId,
+                                                  _editingMessage!['id'] as int,
+                                                  _msgCtrl.text);
+                                            } else {
+                                              tgService.editTextMessage(
+                                                  widget.chatId,
+                                                  _editingMessage!['id'] as int,
+                                                  _msgCtrl.text);
+                                            }
+                                            setState(
+                                                () => _editingMessage = null);
+                                          } else if (_replyingMessage != null) {
+                                            tgService.sendReplyMessage(
+                                                widget.chatId,
+                                                _msgCtrl.text,
+                                                _replyingMessage!['id'] as int);
+                                            setState(
+                                                () => _replyingMessage = null);
+                                          } else {
+                                            tgService.sendTextMessage(
+                                                widget.chatId, _msgCtrl.text);
+                                          }
+                                          _msgCtrl.clear();
+                                        },
+                                      ),
+                              ),
+                            ),
+                            TapScale(
+                              scale: 0.82,
+                              child: IconButton(
+                                tooltip: 'Видеосообщение (кружок)',
+                                icon: const Icon(
+                                    Icons.video_camera_back_outlined),
+                                onPressed: _recordVideoCircle,
+                              ),
                             ),
                           ],
                         ],
