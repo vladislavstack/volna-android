@@ -457,7 +457,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 }
 
 class ChatsTab extends StatelessWidget {
-  Widget _archiveBanner(dynamic theme) {
+  Widget _archiveBanner(BuildContext context, dynamic theme) {
     final archived = tgService.archivedChatIds.length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
@@ -910,7 +910,8 @@ class ChatsTab extends StatelessWidget {
                 ],
               ),
             ),
-          if (tgService.archivedChatIds.isNotEmpty) _archiveBanner(theme),
+          if (tgService.archivedChatIds.isNotEmpty)
+            _archiveBanner(context, theme),
           Expanded(
             child: RefreshIndicator(
               color: theme.primary,
