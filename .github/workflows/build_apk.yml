@@ -168,7 +168,7 @@ jobs:
         with:
           tag_name: v${{ env.NEW_VERSION }}
           name: Volna v${{ env.NEW_VERSION }}
-          body: 袗胁褌芯屑邪褌懈褔械褋泻邪褟 褋斜芯褉泻邪 Volna Messenger 胁械褉褋懈懈 ${{ env.NEW_VERSION }}
+          body: Automatic Volna Messenger build ${{ env.NEW_VERSION }}
           files: build/app/outputs/flutter-apk/Volna.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
