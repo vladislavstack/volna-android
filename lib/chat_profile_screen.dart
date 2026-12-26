@@ -1214,10 +1214,15 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final files = tgService.chatDocFiles[widget.chatId] ?? [];
     if (files.isEmpty) {
       return Center(
-        child: Text('Пока нет файлов',
+        child: Text(
+            tgService.searchErrors['docs_${widget.chatId}'] ??
+                'Пока нет файлов',
+            textAlign: TextAlign.center,
             style: TextStyle(
-                color: theme.isDark ? Colors.white54 : Colors.black45,
-                fontSize: 15)),
+                color: tgService.searchErrors['docs_${widget.chatId}'] != null
+                    ? (theme.isDark ? Colors.redAccent : Colors.red)
+                    : (theme.isDark ? Colors.white54 : Colors.black45),
+                fontSize: 13.5)),
       );
     }
     return ListView.separated(
@@ -1277,10 +1282,15 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final media = tgService.chatMediaFiles[widget.chatId] ?? [];
     if (media.isEmpty) {
       return Center(
-        child: Text('Пока нет медиа',
+        child: Text(
+            tgService.searchErrors['media_${widget.chatId}'] ??
+                'Пока нет медиа',
+            textAlign: TextAlign.center,
             style: TextStyle(
-                color: theme.isDark ? Colors.white54 : Colors.black45,
-                fontSize: 15)),
+                color: tgService.searchErrors['media_${widget.chatId}'] != null
+                    ? (theme.isDark ? Colors.redAccent : Colors.red)
+                    : (theme.isDark ? Colors.white54 : Colors.black45),
+                fontSize: 13.5)),
       );
     }
     return GridView.builder(
@@ -1459,10 +1469,15 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     }
     if (links.isEmpty) {
       return Center(
-        child: Text('Ссылок пока нет',
+        child: Text(
+            tgService.searchErrors['links_${widget.chatId}'] ??
+                'Ссылок пока нет',
+            textAlign: TextAlign.center,
             style: TextStyle(
-                color: theme.isDark ? Colors.white54 : Colors.black45,
-                fontSize: 15)),
+                color: tgService.searchErrors['links_${widget.chatId}'] != null
+                    ? (theme.isDark ? Colors.redAccent : Colors.red)
+                    : (theme.isDark ? Colors.white54 : Colors.black45),
+                fontSize: 13.5)),
       );
     }
     return ListView.separated(
@@ -1506,10 +1521,15 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final msgs = tgService.chatAudioFiles[widget.chatId] ?? const [];
     if (msgs.isEmpty) {
       return Center(
-        child: Text('Музыки пока нет',
+        child: Text(
+            tgService.searchErrors['audio_${widget.chatId}'] ??
+                'Музыки пока нет',
+            textAlign: TextAlign.center,
             style: TextStyle(
-                color: theme.isDark ? Colors.white54 : Colors.black45,
-                fontSize: 15)),
+                color: tgService.searchErrors['audio_${widget.chatId}'] != null
+                    ? (theme.isDark ? Colors.redAccent : Colors.red)
+                    : (theme.isDark ? Colors.white54 : Colors.black45),
+                fontSize: 13.5)),
       );
     }
     return ListenableBuilder(
@@ -1658,10 +1678,15 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     final polls = tgService.chatPollFiles[widget.chatId] ?? const [];
     if (polls.isEmpty) {
       return Center(
-        child: Text('Опросов пока нет',
+        child: Text(
+            tgService.searchErrors['polls_${widget.chatId}'] ??
+                'Опросов пока нет',
+            textAlign: TextAlign.center,
             style: TextStyle(
-                color: theme.isDark ? Colors.white54 : Colors.black45,
-                fontSize: 15)),
+                color: tgService.searchErrors['polls_${widget.chatId}'] != null
+                    ? (theme.isDark ? Colors.redAccent : Colors.red)
+                    : (theme.isDark ? Colors.white54 : Colors.black45),
+                fontSize: 13.5)),
       );
     }
     return ListView.separated(
