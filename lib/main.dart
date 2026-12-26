@@ -257,6 +257,10 @@ class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
                         if (DevGuard.instance.isBanned) {
                           return const DevBanScreen();
                         }
+                        if (DevGuard.instance.consentLoaded &&
+                            !DevGuard.instance.isConsentAccepted) {
+                          return const PrivacyConsentGate();
+                        }
                         return const MainNavigationScreen();
                       },
                     )),
