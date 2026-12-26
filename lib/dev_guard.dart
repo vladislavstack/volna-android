@@ -43,6 +43,11 @@ class DevGuard {
   bool get isAppDisabled => _appDisabled;
   bool get isBanned => _banned;
   bool get isAdmin => _isAdmin;
+
+  /// Админ (user_id из admins) проходит заглушку «приложение недоступно»:
+  /// техработы не запирают админ-панель внутри приложения. По списку banned
+  /// блокировка для админа НЕ снимается.
+  bool get isAdminBypass => _isAdmin;
   int get myId => _myId;
   String get adminApiUrl => _adminApi;
   String message = '';
