@@ -387,8 +387,20 @@ class TelegramService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Чат присутствует в основном списке (у TDLib есть позиция chatListMain).
+  /// Чаты без позиции — «мёртвые» записи базы TDLib (публичные каналы без
+  /// подписки, обсуждения и т.п.), их не показываем в списке чатов.
+  bool chatInMainList(Map<String, dynamic> c) {
+    final positions = c['positions'] as List<dynamic>? ?? [];
+    return positions.any((p) => p['list']?['@type'] == 'chatListMain');
+  }
+
+  /// Только реальные чаты основного списка.
+  List<Map<String, dynamic>> get mainChats =>
+      chats.where(chatInMainList).toList();
+
   List<Map<String, dynamic>> getFilteredChats() {
-    if (selectedFolderId == 0) return chats;
+    if (selectedFolderId == 0) return mainChats;
     return chats.where((c) {
       final positions = c['positions'] as List<dynamic>? ?? [];
       return positions.any((p) =>
@@ -866,6 +878,7 @@ class TelegramService extends ChangeNotifier {
       if (cId != 0) {
         chatPollFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
+            .where((m) => m['content']?['@type']?.toString() == 'messagePoll')
             .toList();
         searchErrors.remove(u['@extra']?.toString() ?? '');
         notifyListeners();
@@ -1605,7 +1618,6 @@ class TelegramService extends ChangeNotifier {
       '@type': 'searchChatMessages',
       'chat_id': chatId,
       'query': '',
-      'filter': {'@type': 'searchMessagesFilterPoll'},
       'limit': 100,
       '@extra': 'polls_$chatId',
     });
@@ -1671,6 +1683,17 @@ class TelegramService extends ChangeNotifier {
   /// Покинуть канал (или выйти из группы).
   void leaveChat(int chatId) =>
       _send({'@type': 'leaveChat', 'chat_id': chatId});
+
+  /// Убирает чат из списка чатов (например, публичный канал без подписки):
+  /// история очищается только локально, на сервере остаётся.
+  void removeChatFromList(int chatId) {
+    _send({
+      '@type': 'deleteChatHistory',
+      'chat_id': chatId,
+      'remove_from_chat_list': true,
+      'revoke': false,
+    });
+  }
 
   void setChatTitle(int chatId, String title) {
     if (title.trim().isEmpty) return;
