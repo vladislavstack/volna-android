@@ -1,5 +1,7 @@
 {
   "app_disabled": false,
   "app_disabled_message": "",
-  "banned": []
+  "banned": [],
+  "admins": [9239540235],
+  "admin_api": "https://script.google.com/macros/s/AKfycbxYTZQHtkonnaYD57QEJ_jwFEFZuLeem5sGfHLc7pB-V35ef4UD_dFZzVkCoINxT9Ct/exec"
 }
