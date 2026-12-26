@@ -30,7 +30,7 @@ dependencies:
   open_filex: ^4.7.0
   flutter_image_compress: ^2.1.0
   device_info_plus: ^10.1.2
-  package_info_plus: ^2.0.0
+  package_info_plus: ^8.3.1
 
 
 
