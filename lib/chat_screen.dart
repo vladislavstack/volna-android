@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -223,6 +224,55 @@ class _ChatScreenState extends State<ChatScreen> {
     return 'Сообщение';
   }
 
+  /// Настоящая подпись (caption) медиа-сообщения — без наших фолбэков.
+  String _realCaption(Map<String, dynamic> item) {
+    final c = item['content'] as Map<String, dynamic>?;
+    return (c?['caption']?['text']?.toString() ?? '').trim();
+  }
+
+  /// Проверка «строка только из эмодзи» — для крупных джамбо, как в Telegram.
+  bool _isJumboEmoji(String text) {
+    if (text.isEmpty || text.length > 32) return false;
+    bool hasEmoji = false;
+    for (final int r in text.runes) {
+      if (r == 0x20) continue;
+      if (r >= 0x1F000 ||
+          (r >= 0x2600 && r <= 0x27BF) ||
+          (r >= 0x1F1E6 && r <= 0x1F1FF) ||
+          (r >= 0x1F3FB && r <= 0x1F3FF) ||
+          r == 0x200D ||
+          r == 0xFE0F ||
+          r == 0x20E3) {
+        hasEmoji = true;
+      } else if (r >= 0x100) {
+        return false;
+      }
+    }
+    return hasEmoji;
+  }
+
+  /// Галочка верификации собеседника, как в Telegram.
+  bool _peerVerified() {
+    final chat = tgService.chats
+        .cast<Map<String, dynamic>?>()
+        .firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
+    final type = chat?['type'] as Map<String, dynamic>?;
+    final String tn = type?['@type']?.toString() ?? '';
+    if (tn == 'chatTypePrivate') {
+      final u = tgService.usersCache[type?['user_id'] ?? 0];
+      final v = u?['verification'];
+      if (v is Map<String, dynamic>) return v['is_verified'] == true;
+      return u?['is_verified'] == true;
+    }
+    if (tn == 'chatTypeSupergroup') {
+      final sg = tgService.supergroupsCache[type?['supergroup_id'] ?? 0];
+      if (sg?['is_verified'] == true) return true;
+      final v = sg?['verification'];
+      if (v is Map<String, dynamic>) return v['is_verified'] == true;
+    }
+    return false;
+  }
+
   void _showHintBanner(String label) {
     _hintTimer?.cancel();
     setState(() => _modeHintText = label);
@@ -372,8 +422,12 @@ class _ChatScreenState extends State<ChatScreen> {
     final theme = VolnaThemeManager.instance.current;
 
     if (kind == 'messageText') {
-      return Text(c?['text']?['text']?.toString() ?? '',
-          style: TextStyle(fontSize: cfg.messageFontSize));
+      final String txt = c?['text']?['text']?.toString() ?? '';
+      if (_isJumboEmoji(txt)) {
+        // Строка только из эмодзи — крупные «джамбо», как в Telegram
+        return Text(txt, style: const TextStyle(fontSize: 44, height: 1.15));
+      }
+      return Text(txt, style: TextStyle(fontSize: cfg.messageFontSize));
     }
     if (kind == 'messagePhoto') {
       final sizes = c?['photo']?['sizes'] as List<dynamic>? ?? [];
@@ -418,18 +472,20 @@ class _ChatScreenState extends State<ChatScreen> {
         if (st?['is_video'] == true) {
           // Видео-стикеры приходят как .webm — их умеет video_player.
           return stickerPath != null
-              ? _GifPlayer(path: stickerPath, width: 135, isSticker: true)
+              ? _GifPlayer(path: stickerPath, width: 150, isSticker: true)
               : emojiFallback;
         }
         return AnimatedStickerWidget(
-            path: stickerPath, emoji: st?['emoji']?.toString() ?? '😊');
+            path: stickerPath,
+            emoji: st?['emoji']?.toString() ?? '😊',
+            size: 150);
       }
       final localPath =
           tgService.getFilePath(st?['sticker'] as Map<String, dynamic>?);
       return localPath != null
           ? Image.file(File(localPath),
-              width: 135,
-              height: 135,
+              width: 150,
+              height: 150,
               errorBuilder: (_, __, ___) => emojiFallback)
           : emojiFallback;
     }
@@ -454,6 +510,7 @@ class _ChatScreenState extends State<ChatScreen> {
             : int.tryParse('${msg['id'] ?? ''}') ?? 0,
         kind: 'voice',
         title: 'Голосовое сообщение',
+        waveformB64: c?['voice_note']?['waveform']?.toString(),
       );
     }
     if (kind == 'messageVideoNote' || kind == 'messageVideo') {
@@ -494,6 +551,9 @@ class _ChatScreenState extends State<ChatScreen> {
           'Аудиозапись';
       final localPath =
           tgService.getFilePath(aud?['audio'] as Map<String, dynamic>?);
+      final String artist = aud?['performer']?.toString() ?? '';
+      final String? coverPath = tgService.getFilePath(
+          aud?['album_cover_thumbnail']?['thumbnail'] as Map<String, dynamic>?);
       return _PlaybackTile(
         localPath: localPath,
         durationSec:
@@ -504,6 +564,8 @@ class _ChatScreenState extends State<ChatScreen> {
             : int.tryParse('${msg['id'] ?? ''}') ?? 0,
         kind: 'audio',
         title: title,
+        artist: artist,
+        coverPath: coverPath,
       );
     }
     return Text(_extractCaptionOrText(msg),
@@ -576,11 +638,20 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(widget.chatTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.bold)),
+                        Row(mainAxisSize: MainAxisSize.min, children: [
+                          Flexible(
+                            child: Text(widget.chatTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 16, fontWeight: FontWeight.bold)),
+                          ),
+                          if (_peerVerified()) ...[
+                            const SizedBox(width: 4),
+                            const Icon(Icons.verified,
+                                size: 16, color: Color(0xFF4FC3F7)),
+                          ],
+                        ]),
                         if (statusSub.isNotEmpty)
                           Text(statusSub,
                               maxLines: 1,
@@ -988,6 +1059,20 @@ class _ChatScreenState extends State<ChatScreen> {
     final bool isRead =
         me && id > 0 && id <= (tgService.lastReadOutboxIds[widget.chatId] ?? 0);
 
+    // «Голые» сообщения без пузыря — как в Telegram: стикеры, GIF,
+    // видеосообщения-кружки, видео без подписи и эмодзи-строки
+    final String rowKind = (m['content']?['@type'] ?? '').toString();
+    final String rowText = _extractCaptionOrText(m).trim();
+    final bool naked =
+        (rowKind == 'messageSticker' && _realCaption(m).isEmpty) ||
+            (rowKind == 'messageAnimation' && _realCaption(m).isEmpty) ||
+            (rowKind == 'messageVideoNote') ||
+            (rowKind == 'messageVideo' && _realCaption(m).isEmpty) ||
+            (rowKind == 'messageText' && _isJumboEmoji(rowText));
+    final Color timeColor = naked
+        ? (theme.isDark ? Colors.white60 : Colors.black54)
+        : (theme.isDark ? Colors.white54 : Colors.black45);
+
     // Автор: пользователь (группы) или канал (посты каналов)
     String authorName = '';
     final sender = m['sender_id'] as Map<String, dynamic>?;
@@ -1055,34 +1140,38 @@ class _ChatScreenState extends State<ChatScreen> {
             margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
             constraints: BoxConstraints(
                 maxWidth: MediaQuery.of(context).size.width * 0.78),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              gradient: _highlightedMsgId == id
-                  ? LinearGradient(colors: [theme.primary, theme.primary])
-                  : LinearGradient(
-                      colors: me
-                          ? theme.myBubbleGradient
-                          : theme.peerBubbleGradient),
-              // «Хвост» пузыря: у исходящих срезан нижний правый угол,
-              // у входящих — нижний левый
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(cfg.bubbleRadius),
-                topRight: Radius.circular(cfg.bubbleRadius),
-                bottomLeft: Radius.circular(
-                    me ? cfg.bubbleRadius : cfg.bubbleRadius * 0.35),
-                bottomRight: Radius.circular(
-                    me ? cfg.bubbleRadius * 0.35 : cfg.bubbleRadius),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: theme.isDark
-                      ? Colors.black.withValues(alpha: 0.3)
-                      : theme.primary.withValues(alpha: 0.12),
-                  blurRadius: 12,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
+            padding: naked
+                ? const EdgeInsets.symmetric(horizontal: 2, vertical: 2)
+                : const EdgeInsets.all(10),
+            decoration: naked
+                ? null
+                : BoxDecoration(
+                    gradient: _highlightedMsgId == id
+                        ? LinearGradient(colors: [theme.primary, theme.primary])
+                        : LinearGradient(
+                            colors: me
+                                ? theme.myBubbleGradient
+                                : theme.peerBubbleGradient),
+                    // «Хвост» пузыря: у исходящих срезан нижний правый угол,
+                    // у входящих — нижний левый
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(cfg.bubbleRadius),
+                      topRight: Radius.circular(cfg.bubbleRadius),
+                      bottomLeft: Radius.circular(
+                          me ? cfg.bubbleRadius : cfg.bubbleRadius * 0.35),
+                      bottomRight: Radius.circular(
+                          me ? cfg.bubbleRadius * 0.35 : cfg.bubbleRadius),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: theme.isDark
+                            ? Colors.black.withValues(alpha: 0.3)
+                            : theme.primary.withValues(alpha: 0.12),
+                        blurRadius: 12,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1198,9 +1287,12 @@ class _ChatScreenState extends State<ChatScreen> {
                     Text(_fmtClock(msgDate),
                         style: TextStyle(
                             fontSize: 11.5,
-                            color: theme.isDark
-                                ? Colors.white54
-                                : Colors.black45)),
+                            color: timeColor,
+                            shadows: naked
+                                ? const [
+                                    Shadow(color: Colors.black38, blurRadius: 4)
+                                  ]
+                                : null)),
                     if (me) ...[
                       const SizedBox(width: 4),
                       AnimatedSwitcher(
@@ -1851,6 +1943,9 @@ class _GifPlayerState extends State<_GifPlayer> {
 
 /// Плитка плеера для голосовых и музыки: воспроизводит через
 /// GlobalPlayback — баннер появляется поверх чат-листа и в чате.
+/// Плеер аудио и голосовых в стиле Telegram:
+/// аудио — обложка, название, исполнитель, прогресс;
+/// голосовое — волна (waveform из TDLib) и время справа.
 class _PlaybackTile extends StatelessWidget {
   final String? localPath;
   final int durationSec;
@@ -1858,6 +1953,9 @@ class _PlaybackTile extends StatelessWidget {
   final int messageId;
   final String kind;
   final String title;
+  final String artist;
+  final String? coverPath;
+  final String? waveformB64;
 
   const _PlaybackTile(
       {required this.localPath,
@@ -1865,7 +1963,27 @@ class _PlaybackTile extends StatelessWidget {
       required this.chatId,
       required this.messageId,
       required this.kind,
-      required this.title});
+      required this.title,
+      this.artist = '',
+      this.coverPath,
+      this.waveformB64});
+
+  /// Волна голосового приходит из TDLib: base64 байтов, где каждый байт
+  /// содержит два 5-битных значения (0..31) — старшие биты первые.
+  static List<int> _decodeWaveform(String? b64) {
+    if (b64 == null || b64.isEmpty) return const [];
+    try {
+      final List<int> bytes = base64Decode(b64);
+      final List<int> out = <int>[];
+      for (final int b in bytes) {
+        out.add((b >> 3) & 0x1F);
+        out.add(b & 0x1F);
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
 
   String _fmt(int secs) {
     final m = secs ~/ 60;
@@ -1873,89 +1991,193 @@ class _PlaybackTile extends StatelessWidget {
     return '$m:${r.toString().padLeft(2, '0')}';
   }
 
+  Widget _waveformBars(
+      List<int> wave, double frac, bool dark, VolnaThemePreset theme) {
+    if (wave.isEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(3),
+        child: LinearProgressIndicator(
+          value: frac > 0 ? frac : null,
+          minHeight: 4,
+          backgroundColor: dark ? Colors.white12 : Colors.black12,
+          valueColor: AlwaysStoppedAnimation<Color>(theme.primary),
+        ),
+      );
+    }
+    const int bars = 42;
+    final List<int> vals =
+        List<int>.generate(bars, (i) => wave[(i * wave.length) ~/ bars]);
+    int maxV = 1;
+    for (final int v in vals) {
+      if (v > maxV) maxV = v;
+    }
+    final Color rest = dark ? Colors.white24 : Colors.black26;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (int i = 0; i < bars; i++)
+        Container(
+          width: 2.6,
+          margin: const EdgeInsets.symmetric(horizontal: 0.7),
+          height: 6 + 22 * (vals[i] / maxV),
+          decoration: BoxDecoration(
+            color: (i / bars) <= frac ? theme.primary : rest,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+    ]);
+  }
+
+  Widget _playButton(GlobalPlayback gp, bool isThis, VolnaThemePreset theme,
+      {required IconData icon}) {
+    return GestureDetector(
+      onTap: localPath == null
+          ? null
+          : () => GlobalPlayback.instance.play(localPath!,
+              chatId: chatId, messageId: messageId, kind: kind, title: title),
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: theme.primary.withValues(alpha: 0.16),
+          shape: BoxShape.circle,
+        ),
+        child: localPath == null
+            ? SizedBox(
+                width: 14,
+                height: 14,
+                child: Center(
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: theme.primary)))
+            : Icon(icon, color: theme.primary, size: 20),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = VolnaThemeManager.instance.current;
-    final gp = GlobalPlayback.instance;
-    final bool isThis = gp.currentPath != null && gp.currentPath == localPath;
-    final bool active = isThis;
-    final int shown =
-        active && gp.total.inSeconds > 0 ? gp.total.inSeconds : durationSec;
-    final int pos = active ? gp.position.inSeconds : 0;
-    final double frac = active && gp.total.inMilliseconds > 0
-        ? (gp.position.inMilliseconds / gp.total.inMilliseconds).clamp(0.0, 1.0)
-        : 0.0;
-    final iconColor = theme.isDark ? Colors.white70 : Colors.black54;
-    return Container(
-      width: 240,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: localPath == null
-                ? null
-                : () => GlobalPlayback.instance.play(localPath!,
-                    chatId: chatId,
-                    messageId: messageId,
-                    kind: kind,
-                    title: title),
-            child: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: theme.primary.withValues(alpha: 0.16),
-                shape: BoxShape.circle,
-              ),
-              child: localPath == null
-                  ? SizedBox(
-                      width: 14,
-                      height: 14,
+    final VolnaThemePreset theme = VolnaThemeManager.instance.current;
+    final bool dark = theme.isDark;
+    return ListenableBuilder(
+      listenable: GlobalPlayback.instance,
+      builder: (context, _) {
+        final gp = GlobalPlayback.instance;
+        final bool isThis =
+            gp.currentPath != null && gp.currentPath == localPath;
+        final int shown =
+            isThis && gp.total.inSeconds > 0 ? gp.total.inSeconds : durationSec;
+        final double frac = isThis && gp.total.inMilliseconds > 0
+            ? (gp.position.inMilliseconds / gp.total.inMilliseconds)
+                .clamp(0.0, 1.0)
+            : 0.0;
+        final Color subColor = dark ? Colors.white60 : Colors.black45;
+
+        if (kind == 'voice') {
+          final wave = _decodeWaveform(waveformB64);
+          return Container(
+            width: 250,
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Column(children: [
+              Row(children: [
+                _playButton(gp, isThis, theme,
+                    icon:
+                        isThis && gp.playing ? Icons.pause : Icons.graphic_eq),
+                const SizedBox(width: 8),
+                Expanded(child: _waveformBars(wave, frac, dark, theme)),
+                const SizedBox(width: 8),
+                Text(_fmt(shown),
+                    style: TextStyle(fontSize: 11.5, color: subColor)),
+              ]),
+            ]),
+          );
+        }
+
+        // Аудио: карточка как в Telegram — обложка, название, исполнитель
+        return Container(
+          width: 260,
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Column(children: [
+            Row(children: [
+              Stack(children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: theme.primary.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(9),
+                    image: (coverPath != null && coverPath!.isNotEmpty)
+                        ? DecorationImage(
+                            image: FileImage(File(coverPath!)),
+                            fit: BoxFit.cover)
+                        : null,
+                  ),
+                  child: (coverPath == null || coverPath!.isEmpty)
+                      ? Icon(Icons.music_note_rounded,
+                          size: 22, color: theme.primary)
+                      : null,
+                ),
+                Positioned.fill(
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(9),
+                      onTap: localPath == null
+                          ? null
+                          : () => GlobalPlayback.instance.play(localPath!,
+                              chatId: chatId,
+                              messageId: messageId,
+                              kind: kind,
+                              title: title),
                       child: Center(
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: theme.primary)))
-                  : Icon(
-                      active && gp.playing
-                          ? Icons.pause
-                          : (kind == 'voice'
-                              ? Icons.graphic_eq
-                              : Icons.play_arrow),
-                      color: theme.primary,
-                      size: 20,
+                        child: Icon(
+                          isThis && gp.playing ? Icons.pause : Icons.play_arrow,
+                          size: 24,
+                          color: Colors.white,
+                          shadows: const [
+                            Shadow(color: Colors.black45, blurRadius: 6)
+                          ],
+                        ),
+                      ),
                     ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (kind == 'audio')
-                  Text(title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: theme.isDark ? Colors.white : Colors.black87)),
-                const SizedBox(height: 4),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child: LinearProgressIndicator(
-                    value: frac > 0 ? frac : null,
-                    minHeight: 4,
-                    backgroundColor:
-                        theme.isDark ? Colors.white12 : Colors.black12,
-                    valueColor: AlwaysStoppedAnimation<Color>(theme.primary),
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text('${_fmt(pos)} / ${_fmt(shown)}',
-                    style: TextStyle(fontSize: 11, color: iconColor)),
-              ],
+              ]),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            color: theme.primary)),
+                    if (artist.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: subColor)),
+                    ],
+                  ],
+                ),
+              ),
+              Text(_fmt(shown),
+                  style: TextStyle(fontSize: 12, color: subColor)),
+            ]),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: frac > 0 ? frac : null,
+                minHeight: 4,
+                backgroundColor: dark ? Colors.white12 : Colors.black12,
+                valueColor: AlwaysStoppedAnimation<Color>(theme.primary),
+              ),
             ),
-          ),
-        ],
-      ),
+          ]),
+        );
+      },
     );
   }
 }
