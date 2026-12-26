@@ -778,3 +778,254 @@ class _StrokePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _StrokePainter oldDelegate) => true;
 }
+
+class _CropOverlay extends StatefulWidget {
+  final double boxW;
+  final double boxH;
+  final Rect initial;
+  final void Function(Rect) onDone;
+  final VoidCallback onCancel;
+  const _CropOverlay({
+    required this.boxW,
+    required this.boxH,
+    required this.initial,
+    required this.onDone,
+    required this.onCancel,
+  });
+  @override
+  State<_CropOverlay> createState() => _CropOverlayState();
+}
+
+class _CropOverlayState extends State<_CropOverlay> {
+  late Rect _rect;
+  int _drag = -1; // 0..3 — угол, 4 — перемещение
+  Offset? _start;
+  static const double _touch = 30;
+
+  @override
+  void initState() {
+    super.initState();
+    _rect = widget.initial;
+  }
+
+  Offset _local(double dx, double dy) =>
+      Offset(dx * widget.boxW, dy * widget.boxH);
+
+  int _cornerAt(Offset p) {
+    final corners = [
+      _local(_rect.left, _rect.top),
+      _local(_rect.right, _rect.top),
+      _local(_rect.right, _rect.bottom),
+      _local(_rect.left, _rect.bottom),
+    ];
+    for (int i = 0; i < 4; i++) {
+      if ((p - corners[i]).distance <= _touch) return i;
+    }
+    return -1;
+  }
+
+  void _onDown(DragStartDetails d) {
+    _start = d.localPosition;
+    int c = _cornerAt(d.localPosition);
+    if (c >= 0) {
+      _drag = c;
+    } else if (_rect.contains(Offset(
+        d.localPosition.dx / widget.boxW, d.localPosition.dy / widget.boxH))) {
+      _drag = 4;
+    } else {
+      _drag = -1;
+    }
+    setState(() {});
+  }
+
+  void _onUpdate(DragUpdateDetails d) {
+    if (_drag < 0) return;
+    setState(() {
+      if (_drag == 4) {
+        final delta = Offset((d.localPosition.dx - _start!.dx) / widget.boxW,
+            (d.localPosition.dy - _start!.dy) / widget.boxH);
+        _start = d.localPosition;
+        final w = _rect.width, h = _rect.height;
+        final nl = (_rect.left + delta.dx).clamp(0.0, 1 - w);
+        final nt = (_rect.top + delta.dy).clamp(0.0, 1 - h);
+        _rect = Rect.fromLTWH(nl, nt, w, h);
+      } else {
+        double l = _rect.left, t = _rect.top, r = _rect.right, b = _rect.bottom;
+        final x = (d.localPosition.dx / widget.boxW).clamp(0.0, 1.0);
+        final y = (d.localPosition.dy / widget.boxH).clamp(0.0, 1.0);
+        const m = 0.1; // минимальный размер рамки
+        if (_drag == 0) {
+          l = math.min(x, r - m);
+          t = math.min(y, b - m);
+        } else if (_drag == 1) {
+          r = math.max(x, l + m);
+          t = math.min(y, b - m);
+        } else if (_drag == 2) {
+          r = math.max(x, l + m);
+          b = math.max(y, t + m);
+        } else {
+          l = math.min(x, r - m);
+          b = math.max(y, t + m);
+        }
+        _rect = Rect.fromLTRB(l, t, r, b);
+      }
+    });
+  }
+
+  void _onEnd(DragEndDetails d) => setState(() => _drag = -1);
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onPanStart: _onDown,
+      onPanUpdate: _onUpdate,
+      onPanEnd: _onEnd,
+      child: Stack(children: [
+        Positioned.fill(
+          child: CustomPaint(
+              painter: _CropFramePainter(_rect, widget.boxW, widget.boxH)),
+        ),
+        Positioned(
+          bottom: 12,
+          left: 0,
+          right: 0,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              FilledButton.icon(
+                onPressed: () => widget.onCancel(),
+                style: FilledButton.styleFrom(
+                    backgroundColor: Colors.black45,
+                    padding: const EdgeInsets.symmetric(horizontal: 16)),
+                icon: const Icon(Icons.close, size: 18),
+                label: const Text('Отмена'),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                onPressed: () => widget.onDone(_rect),
+                style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF00F5D4),
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(horizontal: 16)),
+                icon: const Icon(Icons.check, size: 18),
+                label: const Text('Обрезать'),
+              ),
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class _CropFramePainter extends CustomPainter {
+  final Rect rect;
+  final double boxW;
+  final double boxH;
+  _CropFramePainter(this.rect, this.boxW, this.boxH);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Rect.fromLTWH(rect.left * boxW, rect.top * boxH,
+        rect.width * boxW, rect.height * boxH);
+    final dim = Paint()..color = const Color(0x99000000);
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, r.top), dim);
+    canvas.drawRect(
+        Rect.fromLTWH(0, r.bottom, size.width, size.height - r.bottom), dim);
+    canvas.drawRect(Rect.fromLTWH(0, r.top, r.left, r.height), dim);
+    canvas.drawRect(
+        Rect.fromLTWH(r.right, r.top, size.width - r.right, r.height), dim);
+    canvas.drawRect(
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..color = const Color(0xFF00F5D4));
+    final corner = Paint()
+      ..color = const Color(0xFF00F5D4)
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    const double l = 22;
+    void line(Offset a, Offset b) => canvas.drawLine(a, b, corner);
+    line(r.topLeft, r.topLeft + const Offset(l, 0));
+    line(r.topLeft, r.topLeft + const Offset(0, l));
+    line(r.topRight, r.topRight - const Offset(l, 0));
+    line(r.topRight, r.topRight + const Offset(0, l));
+    line(r.bottomLeft, r.bottomLeft + const Offset(l, 0));
+    line(r.bottomLeft, r.bottomLeft - const Offset(0, l));
+    line(r.bottomRight, r.bottomRight - const Offset(l, 0));
+    line(r.bottomRight, r.bottomRight - const Offset(0, l));
+  }
+
+  @override
+  bool shouldRepaint(covariant _CropFramePainter old) => old.rect != rect;
+}
+
+class _BlurPainter extends CustomPainter {
+  final List<Map<String, dynamic>> strokes; // {points, width}
+  final List<Offset> current;
+  final double width;
+  final ui.Image? tiny;
+  final int rot;
+  final bool flip;
+  final double s;
+  final int imgW;
+  final int imgH;
+  final List<double>? colorMatrix;
+
+  _BlurPainter(this.strokes, this.current, this.width, this.tiny, this.rot,
+      this.flip, this.s, this.imgW, this.imgH, this.colorMatrix);
+
+  Path _maskFor(List<Offset> pts, double w) {
+    final path = Path();
+    if (pts.isEmpty) return path;
+    path.addOval(Rect.fromCircle(center: pts[0], radius: w / 2));
+    final step = w / 2;
+    double acc = 0;
+    for (int i = 1; i < pts.length; i++) {
+      acc += (pts[i] - pts[i - 1]).distance;
+      if (acc >= step) {
+        acc = 0;
+        path.addOval(Rect.fromCircle(center: pts[i], radius: w / 2));
+      }
+    }
+    return path;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final tiny = this.tiny;
+    if (tiny == null) return;
+    final batches = <List<Offset>>[
+      for (final x in strokes) (x['points'] as List<dynamic>).cast<Offset>(),
+      if (current.isNotEmpty) current,
+    ];
+    if (batches.isEmpty) return;
+    final paint = Paint()
+      ..filterQuality = FilterQuality.none
+      ..isAntiAlias = false;
+    if (colorMatrix != null) {
+      paint.colorFilter = ColorFilter.matrix(colorMatrix!);
+    }
+    final imgRect =
+        Rect.fromLTWH(0, 0, tiny.width.toDouble(), tiny.height.toDouble());
+    final dst = Rect.fromLTWH(0, 0, imgW.toDouble(), imgH.toDouble());
+    for (final pts in batches) {
+      final double w = batches.indexOf(pts) < strokes.length &&
+              strokes[batches.indexOf(pts)]['width'] is num
+          ? (strokes[batches.indexOf(pts)]['width'] as num).toDouble()
+          : width;
+      canvas.save();
+      canvas.clipPath(_maskFor(pts, w));
+      canvas.translate(size.width / 2, size.height / 2);
+      canvas.rotate(rot * math.pi / 2);
+      canvas.scale(s * (flip ? -1 : 1), s);
+      canvas.translate(-imgW / 2, -imgH / 2);
+      canvas.drawImageRect(tiny, imgRect, dst, paint);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BlurPainter old) => true;
+}
