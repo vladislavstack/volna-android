@@ -17,6 +17,7 @@ import 'chat_screen.dart';
 import 'notification_service.dart';
 import 'update_and_video.dart';
 import 'theme_manager.dart';
+import 'dev_guard.dart';
 
 final TelegramService tgService = TelegramService();
 
@@ -173,6 +174,7 @@ class VolnaApp extends StatefulWidget {
 class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
   bool _locked = false;
   bool _showSplash = true;
+  Timer? _guardTimer;
 
   @override
   void initState() {
@@ -197,10 +199,20 @@ class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
       await Future<void>.delayed(const Duration(milliseconds: 1500));
       if (mounted) setState(() => _showSplash = false);
     });
+    // Служебный контроль доступа: после авторизации приложение сверяет
+    // свой user_id со списком volna_config.json в репозитории разработчика
+    _guardTimer = Timer.periodic(const Duration(seconds: 2), (t) {
+      if (tgService.authState == 'ready') {
+        t.cancel();
+        _guardTimer = null;
+        DevGuard.instance.check();
+      }
+    });
   }
 
   @override
   void dispose() {
+    _guardTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -210,6 +222,7 @@ class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       VolnaThemeManager.instance.refreshAutoDark();
       tgService.syncNow();
+      DevGuard.instance.check();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
       tgService.setOnlineStatus(false);
@@ -233,9 +246,18 @@ class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
                       onUnlocked: () => setState(() => _locked = false))
                   : ListenableBuilder(
                       listenable: tgService,
-                      builder: (_, __) => tgService.authState == 'ready'
-                          ? const MainNavigationScreen()
-                          : VolnaAuthFlow(tgService: tgService),
+                      builder: (_, __) {
+                        if (tgService.authState != 'ready') {
+                          return VolnaAuthFlow(tgService: tgService);
+                        }
+                        if (DevGuard.instance.isAppDisabled) {
+                          return const DevBanScreen(appLevel: true);
+                        }
+                        if (DevGuard.instance.isBanned) {
+                          return const DevBanScreen();
+                        }
+                        return const MainNavigationScreen();
+                      },
                     )),
         ),
       ),
