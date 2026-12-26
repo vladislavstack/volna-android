@@ -132,6 +132,9 @@ class TelegramService extends ChangeNotifier {
 
   /// Последняя ошибка загрузки публикаций канала (для таба «Публикации»)
   final Map<int, String> chatStoriesError = {};
+
+  /// Последние ошибки поиска для табов профиля (ключ = @extra запроса)
+  final Map<String, String> searchErrors = {};
   final Map<int, List<Map<String, dynamic>>> chatLinkFiles = {};
   final Map<int, List<Map<String, dynamic>>> chatAudioFiles = {};
   final Map<int, List<Map<String, dynamic>>> chatPollFiles = {};
@@ -732,7 +735,7 @@ class TelegramService extends ChangeNotifier {
       int? cId;
       if (extra.startsWith('members_')) cId = int.tryParse(extra.substring(8));
       if (extra.startsWith('admins_')) cId = int.tryParse(extra.substring(7));
-      if (cId != null && cId > 0) {
+      if (cId != null && cId != 0) {
         if (extra.startsWith('members_')) {
           membersCache[cId] = list;
         } else {
@@ -820,56 +823,62 @@ class TelegramService extends ChangeNotifier {
     } else if (type == 'messages' &&
         (u['@extra']?.toString() ?? '').startsWith('docs_')) {
       final int cId = int.tryParse((u['@extra'] as String).substring(5)) ?? 0;
-      if (cId > 0) {
+      if (cId != 0) {
         chatDocFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
+        searchErrors.remove(u['@extra']?.toString() ?? '');
         notifyListeners();
       }
     } else if (type == 'messages' &&
         (u['@extra']?.toString() ?? '').startsWith('media_')) {
       final int cId = int.tryParse((u['@extra'] as String).substring(6)) ?? 0;
-      if (cId > 0) {
+      if (cId != 0) {
         chatMediaFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
+        searchErrors.remove(u['@extra']?.toString() ?? '');
         notifyListeners();
       }
     } else if (type == 'messages' &&
         (u['@extra']?.toString() ?? '').startsWith('links_')) {
       final int cId = int.tryParse((u['@extra'] as String).substring(6)) ?? 0;
-      if (cId > 0) {
+      if (cId != 0) {
         chatLinkFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
+        searchErrors.remove(u['@extra']?.toString() ?? '');
         notifyListeners();
       }
     } else if (type == 'messages' &&
         (u['@extra']?.toString() ?? '').startsWith('audio_')) {
       final int cId = int.tryParse((u['@extra'] as String).substring(6)) ?? 0;
-      if (cId > 0) {
+      if (cId != 0) {
         chatAudioFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
+        searchErrors.remove(u['@extra']?.toString() ?? '');
         notifyListeners();
       }
     } else if (type == 'messages' &&
         (u['@extra']?.toString() ?? '').startsWith('polls_')) {
       final int cId = int.tryParse((u['@extra'] as String).substring(6)) ?? 0;
-      if (cId > 0) {
+      if (cId != 0) {
         chatPollFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
+        searchErrors.remove(u['@extra']?.toString() ?? '');
         notifyListeners();
       }
     } else if (type == 'stories' &&
         (u['@extra']?.toString() ?? '').startsWith('stories_')) {
       final int cId = int.tryParse((u['@extra'] as String).substring(8)) ?? 0;
-      if (cId > 0) {
+      if (cId != 0) {
         chatStoriesCache[cId] = (u['stories'] as List<dynamic>? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
         chatStoriesError.remove(cId);
+        searchErrors.remove(u['@extra']?.toString() ?? '');
         notifyListeners();
       }
     } else if (type == 'messages' &&
@@ -1054,13 +1063,23 @@ class TelegramService extends ChangeNotifier {
       _loadingMoreChats = false;
       final msg = u['message']?.toString() ?? '';
       final String exErr = (u['@extra']?.toString() ?? '');
-      if (exErr.startsWith('stories_')) {
-        // Ошибка публикаций канала: показываем её в табе «Публикации»
-        final int sId = int.tryParse(exErr.substring(8)) ?? 0;
-        if (sId > 0) {
-          chatStoriesError[sId] = msg;
-          notifyListeners();
+      const List<String> searchPrefixes = [
+        'docs_',
+        'media_',
+        'links_',
+        'audio_',
+        'polls_'
+      ];
+      final bool isSearchErr =
+          exErr.startsWith('stories_') || searchPrefixes.any(exErr.startsWith);
+      if (isSearchErr) {
+        // Ошибки табов профиля: показываем их прямо в табе
+        searchErrors[exErr] = msg;
+        if (exErr.startsWith('stories_')) {
+          final int sId = int.tryParse(exErr.substring(8)) ?? 0;
+          if (sId != 0) chatStoriesError[sId] = msg;
         }
+        notifyListeners();
       } else if (msg.contains('USER_IS_BLOCKED') && activeChatId != null) {
         // Меня заблокировали: чат показывает баннер вместо поля ввода
         blockedByPeerChatIds.add(activeChatId!);
