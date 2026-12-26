@@ -878,10 +878,51 @@ class ChatsTab extends StatelessWidget {
                       chatId, !tgService.archivedChatIds.contains(chatId));
                 },
               ),
+              ListTile(
+                leading:
+                    const Icon(Icons.delete_outline, color: Colors.redAccent),
+                title: const Text('Удалить из списка',
+                    style: TextStyle(color: Colors.redAccent)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _confirmRemoveFromList(context, chatId, title);
+                },
+              ),
             ],
           ),
         );
       },
+    );
+  }
+
+  // Убирает «мёртвый» чат (например, публичный канал без подписки) из списка.
+  void _confirmRemoveFromList(BuildContext context, int chatId, String title) {
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        backgroundColor: theme.isDark ? theme.surfaceBg : Colors.white,
+        title: Text('Удалить из списка?',
+            style:
+                TextStyle(color: theme.isDark ? Colors.white : Colors.black87)),
+        content: Text(
+            'Чат «$title» исчезнет из списка. История в нём будет очищена '
+            'только локально.',
+            style: TextStyle(
+                color: theme.isDark ? Colors.white70 : Colors.black54)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: const Text('Отмена')),
+          TextButton(
+              onPressed: () {
+                Navigator.pop(dCtx);
+                tgService.removeChatFromList(chatId);
+              },
+              child: const Text('Удалить',
+                  style: TextStyle(color: Colors.redAccent))),
+        ],
+      ),
     );
   }
 
@@ -2405,7 +2446,7 @@ class ChannelsScreen extends StatelessWidget {
       listenable: tgService,
       builder: (context, _) {
         final theme = VolnaThemeManager.instance.current;
-        final List<Map<String, dynamic>> channels = tgService.chats
+        final List<Map<String, dynamic>> channels = tgService.mainChats
             .where((c) => c['type']?['is_channel'] == true)
             .toList();
         final textColor = theme.isDark ? Colors.white : Colors.black87;
