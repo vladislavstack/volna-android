@@ -774,6 +774,26 @@ class ChatsTab extends StatelessWidget {
                                       fontWeight: FontWeight.bold)),
                             ),
                           ),
+                        if ((chat['message_auto_delete_time'] ?? 0) > 0)
+                          Positioned(
+                            top: -2,
+                            left: -2,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 3, vertical: 1),
+                              decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(8)),
+                              child: Text(
+                                  _autoDeleteLabel(
+                                      (chat['message_auto_delete_time'] ?? 0)
+                                          as int),
+                                  style: const TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.black87)),
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -789,6 +809,15 @@ class ChatsTab extends StatelessWidget {
         },
       ),
     );
+  }
+
+  String _autoDeleteLabel(int t) {
+    if (t <= 0) return '';
+    if (t < 60) return '${t}с';
+    if (t < 3600) return '${t ~/ 60}мин';
+    if (t < 86400) return '${t ~/ 3600}ч';
+    if (t < 2592000) return '${t ~/ 86400}д';
+    return '${t ~/ 2592000}мес';
   }
 
   String _fmtTime(int? ts) {
@@ -1270,6 +1299,29 @@ class ChatsTab extends StatelessWidget {
                                           border: Border.all(
                                               color: theme.scaffoldBg,
                                               width: 2),
+                                        ),
+                                      ),
+                                    if ((chat['message_auto_delete_time'] ??
+                                            0) >
+                                        0)
+                                      Positioned(
+                                        top: -2,
+                                        left: -2,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 3, vertical: 1),
+                                          decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius:
+                                                  BorderRadius.circular(8)),
+                                          child: Text(
+                                              _autoDeleteLabel((chat[
+                                                      'message_auto_delete_time'] ??
+                                                  0) as int),
+                                              style: const TextStyle(
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Colors.black87)),
                                         ),
                                       ),
                                   ],
