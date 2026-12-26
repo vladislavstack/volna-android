@@ -738,6 +738,13 @@ class TelegramService extends ChangeNotifier {
         chats[idx]['unread_count'] = u['unread_count'] ?? 0;
         notifyListeners();
       }
+    } else if (type == 'updateChatMessageAutoDeleteTime') {
+      final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
+      if (idx >= 0) {
+        chats[idx]['message_auto_delete_time'] =
+            _int64Of(u['message_auto_delete_time']);
+        notifyListeners();
+      }
     } else if (type == 'chatMembers') {
       final String extra = u['@extra']?.toString() ?? '';
       final List<Map<String, dynamic>> list =
