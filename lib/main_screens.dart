@@ -12,6 +12,7 @@ import 'notifications_settings_screen.dart';
 import 'data_storage_screen.dart';
 import 'chat_folders_screen.dart';
 import 'theme_manager.dart';
+import 'dev_guard.dart';
 import 'update_and_video.dart';
 import 'settings_header_and_qr.dart';
 
@@ -302,6 +303,22 @@ class _SettingsTabState extends State<SettingsTab> {
                         CupertinoPageRoute(
                             builder: (_) => const ChatFoldersScreen())),
                   ),
+                  if (DevGuard.instance.isAdmin)
+                    ListTile(
+                      leading: _iconBadge(
+                          Icons.admin_panel_settings, const Color(0xFF8B5CF6)),
+                      title: const Text('Админ-панель',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 15.5)),
+                      subtitle: Text('Баны, доступ к приложению',
+                          style: TextStyle(color: subColor, fontSize: 12.5)),
+                      trailing:
+                          Icon(Icons.chevron_right, color: subColor, size: 20),
+                      onTap: () => Navigator.push(
+                          context,
+                          CupertinoPageRoute(
+                              builder: (_) => const AdminPanelScreen())),
+                    ),
                   ListTile(
                     leading: _iconBadge(
                         Icons.devices_outlined, const Color(0xFFFB923C)),
@@ -619,4 +636,4 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
       ),
     );
   }
-} 
+}
