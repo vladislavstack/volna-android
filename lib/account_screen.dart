@@ -110,7 +110,7 @@ class _AccountScreenState extends State<AccountScreen> {
 
   void _pickPersonalChannel() {
     final theme = VolnaThemeManager.instance.current;
-    final channels = tgService.chats.where((c) {
+    final channels = tgService.mainChats.where((c) {
       final t = c['type'] as Map<String, dynamic>?;
       return t?['@type'] == 'chatTypeSupergroup' && t?['is_channel'] == true;
     }).toList();
