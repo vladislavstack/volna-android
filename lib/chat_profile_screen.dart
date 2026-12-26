@@ -604,6 +604,11 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                   onTap: () => _openProfileLink('https://t.me/$username')),
               Divider(height: 1, color: dividerColor, indent: 60),
             ],
+            if (uid > 0 && tgService.firstSeenDate(uid).isNotEmpty) ...[
+              _infoRow(theme, Icons.waves_outlined,
+                  'В Волне с ${tgService.firstSeenDate(uid)}'),
+              Divider(height: 1, color: dividerColor, indent: 60),
+            ],
             _infoRow(theme, Icons.photo_library_outlined, 'Медиа',
                 onTap: () => setState(() => _tab = 'media')),
             Divider(height: 1, color: dividerColor, indent: 60),
