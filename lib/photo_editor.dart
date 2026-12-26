@@ -26,29 +26,41 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   double _brightness = 0; // -0.5..0.5
   double _contrast = 0; // -1..1 (0 = нет)
   double _saturation = 0; // -1..1 (0 = нет)
-  int _tool = 0; // 0 нет, 1 рисование, 2 текст, 3 стикеры, 4 коррекция
+  int _tool =
+      0; // 0 нет, 1 рисование, 2 текст, 3 стикеры, 4 коррекция, 5 кроп, 6 размытие
   Color _brushColor = const Color(0xFF00F5D4);
   double _brushWidth = 6;
   final List<Map<String, dynamic>> _strokes = []; // {points, color, width}
   List<Offset> _currentStroke = [];
+  final List<Map<String, dynamic>> _blurStrokes = []; // {points, width}
+  List<Offset> _currentBlur = [];
+  ui.Image? _tiny; // мелкая копия для «пиксельного» размытия
+  String _sourcePath = '';
+  bool _cropActive = false;
+  Rect? _cropRect; // нормализованный (0..1) прямоугольник обрезки
+  double _boxW = 0;
+  double _boxH = 0;
+  double _lastS = 1;
   final List<Map<String, dynamic>> _items =
       []; // {kind: 'emoji'|'text', data, dx, dy, scale}
 
   @override
   void initState() {
     super.initState();
+    _sourcePath = widget.imagePath;
     _decodeSize();
   }
 
   @override
   void dispose() {
     _captionCtrl.dispose();
+    _tiny?.dispose();
     super.dispose();
   }
 
   Future<void> _decodeSize() async {
     try {
-      final bytes = await File(widget.imagePath).readAsBytes();
+      final bytes = await File(_sourcePath).readAsBytes();
       final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
       if (mounted) {
@@ -58,6 +70,11 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
         });
       }
       frame.image.dispose();
+      try {
+        final sc = await ui.instantiateImageCodec(bytes, targetWidth: 128);
+        final sf = await sc.getNextFrame();
+        _tiny = sf.image;
+      } catch (_) {}
     } catch (_) {}
   }
 
@@ -146,27 +163,139 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
     return m;
   }
 
-  // ===== рисование =====
+  // ===== рисование и размытие =====
   void _onPanStart(DragStartDetails d) {
-    if (_tool != 1) return;
-    _currentStroke = [d.localPosition];
+    if (_cropActive) return;
+    if (_tool == 1) _currentStroke = [d.localPosition];
+    if (_tool == 6) _currentBlur = [d.localPosition];
   }
 
   void _onPanUpdate(DragUpdateDetails d) {
-    if (_tool != 1 || _currentStroke.isEmpty) return;
-    setState(() => _currentStroke.add(d.localPosition));
+    if (_cropActive) return;
+    if (_tool == 1 && _currentStroke.isNotEmpty) {
+      setState(() => _currentStroke.add(d.localPosition));
+    } else if (_tool == 6 && _currentBlur.isNotEmpty) {
+      setState(() => _currentBlur.add(d.localPosition));
+    }
   }
 
   void _onPanEnd(DragEndDetails d) {
-    if (_tool != 1 || _currentStroke.isEmpty) return;
-    setState(() {
-      _strokes.add({
-        'points': List<Offset>.from(_currentStroke),
-        'color': _brushColor,
-        'width': _brushWidth
+    if (_cropActive) return;
+    if (_tool == 1 && _currentStroke.isNotEmpty) {
+      setState(() {
+        _strokes.add({
+          'points': List<Offset>.from(_currentStroke),
+          'color': _brushColor,
+          'width': _brushWidth
+        });
+        _currentStroke = [];
       });
-      _currentStroke = [];
-    });
+    } else if (_tool == 6 && _currentBlur.isNotEmpty) {
+      setState(() {
+        _blurStrokes.add(
+            {'points': List<Offset>.from(_currentBlur), 'width': _brushWidth});
+        _currentBlur = [];
+      });
+    }
+  }
+
+  // ===== обрезка: отображаемая область -> исходные пиксели =====
+  Rect _displayRectToImage(Rect r) {
+    Offset mapToImage(Offset p) {
+      double dx = p.dx - _boxW / 2;
+      double dy = p.dy - _boxH / 2;
+      final int k = ((_rot % 4) + 4) % 4;
+      double rx, ry;
+      switch (k) {
+        case 0:
+          rx = dx;
+          ry = dy;
+          break;
+        case 1:
+          rx = dy;
+          ry = -dx;
+          break;
+        case 2:
+          rx = -dx;
+          ry = -dy;
+          break;
+        default:
+          rx = -dy;
+          ry = dx;
+          break;
+      }
+      final double sx = _lastS * (_flip ? -1 : 1);
+      return Offset(_imgW / 2 + rx / sx, _imgH / 2 + ry / _lastS);
+    }
+
+    final a = mapToImage(r.topLeft);
+    final b = mapToImage(r.topRight);
+    final c = mapToImage(r.bottomRight);
+    final d = mapToImage(r.bottomLeft);
+    final xs = [a.dx, b.dx, c.dx, d.dx];
+    final ys = [a.dy, b.dy, c.dy, d.dy];
+    return Rect.fromLTRB(xs.reduce(math.min), ys.reduce(math.min),
+        xs.reduce(math.max), ys.reduce(math.max));
+  }
+
+  Future<void> _applyCrop() async {
+    final cr = _cropRect;
+    if (cr == null || _boxW <= 0) return;
+    final r = Rect.fromLTWH(
+        cr.left * _boxW, cr.top * _boxH, cr.width * _boxW, cr.height * _boxH);
+    final src = _displayRectToImage(r);
+    final int x0 = src.left.floor().clamp(0, _imgW - 1);
+    final int y0 = src.top.floor().clamp(0, _imgH - 1);
+    final int x1 = src.right.ceil().clamp(x0 + 1, _imgW);
+    final int y1 = src.bottom.ceil().clamp(y0 + 1, _imgH);
+    final int cw = x1 - x0, ch = y1 - y0;
+    try {
+      final bytes = await File(_sourcePath).readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final recorder = ui.PictureRecorder();
+      final canvas =
+          Canvas(recorder, Rect.fromLTWH(0, 0, cw.toDouble(), ch.toDouble()));
+      canvas.drawImageRect(
+          frame.image,
+          Rect.fromLTWH(
+              x0.toDouble(), y0.toDouble(), cw.toDouble(), ch.toDouble()),
+          Rect.fromLTWH(0, 0, cw.toDouble(), ch.toDouble()),
+          Paint());
+      final img = await recorder.endRecording().toImage(cw, ch);
+      final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+      frame.image.dispose();
+      img.dispose();
+      final dir = await getTemporaryDirectory();
+      final f = File(
+          '${dir.path}/volna_crop_${DateTime.now().millisecondsSinceEpoch}.png');
+      await f.writeAsBytes(bd!.buffer.asUint8List());
+      ui.Image? newTiny;
+      try {
+        final sc = await ui.instantiateImageCodec(await f.readAsBytes(),
+            targetWidth: 128);
+        final sf = await sc.getNextFrame();
+        newTiny = sf.image;
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _sourcePath = f.path;
+          _imgW = cw;
+          _imgH = ch;
+          _rot = 0;
+          _flip = false;
+          _strokes.clear();
+          _blurStrokes.clear();
+          _currentStroke = [];
+          _currentBlur = [];
+          _cropActive = false;
+          _tool = 0;
+          if (newTiny != null) _tiny = newTiny;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _cropActive = false);
+    }
   }
 
   // ===== текст и стикеры =====
@@ -225,7 +354,7 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
 
   // ===== сохранение и отправка =====
   Future<void> _send() async {
-    String path = widget.imagePath;
+    String path = _sourcePath;
     try {
       final ctx = _boundKey.currentContext;
       if (ctx != null) {
@@ -268,6 +397,9 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                   final double s = math.min(area.width / dw, area.height / dh);
                   final double boxW = dw * s;
                   final double boxH = dh * s;
+                  _boxW = boxW;
+                  _boxH = boxH;
+                  _lastS = s;
                   return Center(
                     child: RepaintBoundary(
                       key: _boundKey,
@@ -287,7 +419,7 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                                   child: SizedBox(
                                     width: _imgW.toDouble(),
                                     height: _imgH.toDouble(),
-                                    child: Image.file(File(widget.imagePath),
+                                    child: Image.file(File(_sourcePath),
                                         fit: BoxFit.fill),
                                   ),
                                 ),
@@ -301,6 +433,24 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                                 child: CustomPaint(
                                   painter: _StrokePainter(_strokes,
                                       _currentStroke, _brushColor, _brushWidth),
+                                ),
+                              ),
+                            ),
+                            // Слой «пиксельного» размытия поверх рисунка
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: CustomPaint(
+                                  painter: _BlurPainter(
+                                      _blurStrokes,
+                                      _currentBlur,
+                                      _brushWidth,
+                                      _tiny,
+                                      _rot,
+                                      _flip,
+                                      s,
+                                      _imgW,
+                                      _imgH,
+                                      _matrix()),
                                 ),
                               ),
                             ),
@@ -331,6 +481,20 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                                             style:
                                                 const TextStyle(fontSize: 34)),
                                   ),
+                                ),
+                              ),
+                            if (_cropActive && _cropRect != null)
+                              Positioned.fill(
+                                child: _CropOverlay(
+                                  boxW: boxW,
+                                  boxH: boxH,
+                                  initial: _cropRect!,
+                                  onDone: (rect) {
+                                    setState(() => _cropRect = rect);
+                                    _applyCrop();
+                                  },
+                                  onCancel: () =>
+                                      setState(() => _cropActive = false),
                                 ),
                               ),
                           ],
@@ -383,6 +547,14 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                     ),
                   ],
                 ),
+              ),
+            if (_tool == 6)
+              Container(
+                color: const Color(0xFF0A0B10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: _slider('Размер размытия', _brushWidth, 8, 60,
+                    (v) => setState(() => _brushWidth = v)),
               ),
             if (_tool == 3)
               Container(
@@ -474,6 +646,20 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                               () => setState(() => _tool = _tool == 3 ? 0 : 3)),
                           _toolBtn(Icons.tune_rounded, 4,
                               () => setState(() => _tool = _tool == 4 ? 0 : 4)),
+                          _toolBtn(Icons.crop_rounded, 5, () {
+                            setState(() {
+                              _tool = _tool == 5 ? 0 : 5;
+                              if (_tool == 5) {
+                                _cropActive = true;
+                                _cropRect ??=
+                                    const Rect.fromLTWH(0.05, 0.05, 0.9, 0.9);
+                              } else {
+                                _cropActive = false;
+                              }
+                            });
+                          }),
+                          _toolBtn(Icons.blur_on_rounded, 6,
+                              () => setState(() => _tool = _tool == 6 ? 0 : 6)),
                         ],
                       ),
                     ),
@@ -591,4 +777,4 @@ class _StrokePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _StrokePainter oldDelegate) => true;
-} 
+}
