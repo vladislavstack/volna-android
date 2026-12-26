@@ -131,6 +131,7 @@ class TelegramService extends ChangeNotifier {
   final Map<int, List<Map<String, dynamic>>> chatStoriesCache = {};
   final Map<int, List<Map<String, dynamic>>> chatLinkFiles = {};
   final Map<int, List<Map<String, dynamic>>> chatAudioFiles = {};
+  final Map<int, List<Map<String, dynamic>>> chatPollFiles = {};
 
   Future<void> init() async {
     // Двойной init создаёт второй клиент на ту же базу ->
@@ -849,6 +850,15 @@ class TelegramService extends ChangeNotifier {
             .toList();
         notifyListeners();
       }
+    } else if (type == 'messages' &&
+        (u['@extra']?.toString() ?? '').startsWith('polls_')) {
+      final int cId = int.tryParse((u['@extra'] as String).substring(6)) ?? 0;
+      if (cId > 0) {
+        chatPollFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        notifyListeners();
+      }
     } else if (type == 'stories' &&
         (u['@extra']?.toString() ?? '').startsWith('stories_')) {
       final int cId = int.tryParse((u['@extra'] as String).substring(8)) ?? 0;
@@ -1557,6 +1567,19 @@ class TelegramService extends ChangeNotifier {
     });
   }
 
+  /// Опросы чата (вкладка «Опросы» в профиле канала).
+  void requestChatPolls(int chatId) {
+    if (chatPollFiles.containsKey(chatId)) return;
+    _send({
+      '@type': 'searchChatMessages',
+      'chat_id': chatId,
+      'query': '',
+      'filter': {'@type': 'searchMessagesFilterPoll'},
+      'limit': 100,
+      '@extra': 'polls_$chatId',
+    });
+  }
+
   /// Истории, опубликованные в профиле чата (вкладка «Публикации»).
   void requestChatStories(int chatId) {
     if (chatStoriesCache.containsKey(chatId)) return;
@@ -1606,6 +1629,10 @@ class TelegramService extends ChangeNotifier {
     }
     return -1000000000000 - linked;
   }
+
+  /// Покинуть канал (или выйти из группы).
+  void leaveChat(int chatId) =>
+      _send({'@type': 'leaveChat', 'chat_id': chatId});
 
   void setChatTitle(int chatId, String title) {
     if (title.trim().isEmpty) return;
