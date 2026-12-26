@@ -1837,6 +1837,7 @@ class StoryVideoScreen extends StatefulWidget {
 
 class _StoryVideoScreenState extends State<StoryVideoScreen> {
   VideoPlayerController? _ctrl;
+  bool _failed = false;
 
   @override
   void initState() {
@@ -1846,7 +1847,13 @@ class _StoryVideoScreenState extends State<StoryVideoScreen> {
 
   Future<void> _play() async {
     final c = VideoPlayerController.file(File(widget.path));
-    await c.initialize();
+    try {
+      await c.initialize();
+    } catch (_) {
+      c.dispose();
+      if (mounted) setState(() => _failed = true);
+      return;
+    }
     if (!mounted) {
       c.dispose();
       return;
@@ -1871,28 +1878,31 @@ class _StoryVideoScreenState extends State<StoryVideoScreen> {
         title: Text(widget.title, style: const TextStyle(color: Colors.white)),
       ),
       body: Center(
-        child: _ctrl == null || !_ctrl!.value.isInitialized
-            ? const CircularProgressIndicator(color: Colors.white70)
-            : AspectRatio(
-                aspectRatio: _ctrl!.value.aspectRatio,
-                child: Stack(
-                  children: [
-                    VideoPlayer(_ctrl!),
-                    Positioned.fill(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (_ctrl!.value.isPlaying) {
-                            _ctrl!.pause();
-                          } else {
-                            _ctrl!.play();
-                          }
-                        },
-                      ),
+        child: _failed
+            ? const Text('Не удалось открыть публикацию',
+                style: TextStyle(color: Colors.white60, fontSize: 15))
+            : _ctrl == null || !_ctrl!.value.isInitialized
+                ? const CircularProgressIndicator(color: Colors.white70)
+                : AspectRatio(
+                    aspectRatio: _ctrl!.value.aspectRatio,
+                    child: Stack(
+                      children: [
+                        VideoPlayer(_ctrl!),
+                        Positioned.fill(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              if (_ctrl!.value.isPlaying) {
+                                _ctrl!.pause();
+                              } else {
+                                _ctrl!.play();
+                              }
+                            },
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
       ),
     );
   }
