@@ -582,7 +582,7 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = VolnaThemeManager.instance.current;
-    final results = tgService.chats.where((c) {
+    final results = tgService.mainChats.where((c) {
       final title = (c['title']?.toString() ?? '').toLowerCase();
       return _query.isEmpty || title.contains(_query.toLowerCase());
     }).toList();
