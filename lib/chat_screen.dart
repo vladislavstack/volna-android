@@ -618,20 +618,22 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 19,
-                    backgroundColor: theme.secondary.withValues(alpha: 0.25),
-                    backgroundImage:
-                        tgService.blockedByPeerChatIds.contains(widget.chatId)
-                            ? null
-                            : (widget.avatarPath != null
-                                ? FileImage(File(widget.avatarPath!))
-                                : null),
-                    child: (tgService.blockedByPeerChatIds
-                                .contains(widget.chatId) ||
-                            widget.avatarPath == null)
-                        ? Icon(Icons.person, color: theme.primary, size: 20)
-                        : null,
+                  _autoDeleteBadge(
+                    child: CircleAvatar(
+                      radius: 19,
+                      backgroundColor: theme.secondary.withValues(alpha: 0.25),
+                      backgroundImage:
+                          tgService.blockedByPeerChatIds.contains(widget.chatId)
+                              ? null
+                              : (widget.avatarPath != null
+                                  ? FileImage(File(widget.avatarPath!))
+                                  : null),
+                      child: (tgService.blockedByPeerChatIds
+                                  .contains(widget.chatId) ||
+                              widget.avatarPath == null)
+                          ? Icon(Icons.person, color: theme.primary, size: 20)
+                          : null,
+                    ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -720,6 +722,180 @@ class _ChatScreenState extends State<ChatScreen> {
             avatarPath: avatar),
       ),
     );
+  }
+
+  static const Set<String> _serviceKinds = <String>{
+    'messageChatSetMessageAutoDeleteTime',
+    'messageChatAddMembers',
+    'messageChatDeleteMember',
+    'messageChatJoinByLink',
+    'messageChatJoinByRequest',
+    'messageBasicGroupChatCreate',
+    'messageSupergroupChatCreate',
+    'messageChatChangeTitle',
+    'messageChatChangePhoto',
+    'messageChatDeletePhoto',
+    'messagePinMessage',
+    'messageScreenshotTaken',
+    'messageCustomServiceAction',
+    'messageContactRegistered',
+    'messageCall',
+  };
+
+  bool _isServiceKind(String k) => _serviceKinds.contains(k);
+
+  String _autoDeleteLabel(int t) {
+    if (t <= 0) return '';
+    if (t < 60) return '${t}с';
+    if (t < 3600) return '${t ~/ 60}мин';
+    if (t < 86400) return '${t ~/ 3600}ч';
+    if (t < 2592000) return '${t ~/ 86400}д';
+    return '${t ~/ 2592000}мес';
+  }
+
+  String _autoDeleteLongLabel(int t) {
+    if (t < 60) return '${t} сек';
+    if (t < 3600) return '${t ~/ 60} мин';
+    if (t < 86400) return '${t ~/ 3600} ч';
+    if (t < 2592000) return _plural(t ~/ 86400, 'день', 'дня', 'дней');
+    return _plural(t ~/ 2592000, 'месяц', 'месяца', 'месяцев');
+  }
+
+  String _plural(int n, String one, String few, String many) {
+    final int m10 = n % 10, m100 = n % 100;
+    if (m10 == 1 && m100 != 11) return '$n $one';
+    if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 > 20)) return '$n $few';
+    return '$n $many';
+  }
+
+  String _serviceText(Map<String, dynamic> msg, String kind) {
+    final c = msg['content'] as Map<String, dynamic>?;
+    final sender = msg['sender_id'] as Map<String, dynamic>?;
+    String actor = '';
+    if (sender?['@type'] == 'messageSenderUser') {
+      actor = tgService.getUserName(sender?['user_id'] as int? ?? 0);
+    } else if (sender?['@type'] == 'messageSenderChat') {
+      final sChat = tgService.chats.cast<Map<String, dynamic>?>().firstWhere(
+          (ch) => ch?['id'] == sender?['chat_id'],
+          orElse: () => null);
+      actor = sChat?['title']?.toString() ?? '';
+    }
+    if (actor.isEmpty) actor = 'Участник';
+    switch (kind) {
+      case 'messageChatSetMessageAutoDeleteTime':
+        final int now = c?['new_auto_delete_time'] as int? ?? 0;
+        return now == 0
+            ? '$actor выключил(а) автоудаление сообщений'
+            : '$actor включил(а) автоудаление сообщений через ${_autoDeleteLongLabel(now)}';
+      case 'messageChatAddMembers':
+        final members = c?['member_user_ids'] as List<dynamic>? ?? [];
+        final names = members
+            .map((e) => tgService.getUserName(e as int? ?? 0))
+            .where((n) => n.isNotEmpty)
+            .toList();
+        if (names.isEmpty) return '$actor добавил(а) участников';
+        if (names.length == 1 && names.first == actor)
+          return '$actor присоединился(ась) к группе';
+        return '$actor добавил(а) ${names.join(', ')}';
+      case 'messageChatDeleteMember':
+        final int uid = c?['user_id'] as int? ?? 0;
+        final String name = uid > 0 ? tgService.getUserName(uid) : '';
+        if (name.isEmpty) return '$actor удалил(а) участника';
+        if (name == actor) return '$actor покинул(а) группу';
+        return '$actor удалил(а) $name';
+      case 'messageChatJoinByLink':
+        return '$actor присоединился(ась) к группе по ссылке';
+      case 'messageChatJoinByRequest':
+        return '$actor принял(а) заявку на вступление';
+      case 'messageBasicGroupChatCreate':
+      case 'messageSupergroupChatCreate':
+        return '$actor создал(а) группу';
+      case 'messageChatChangeTitle':
+        final String newT = c?['title']?.toString() ?? '';
+        return newT.isEmpty
+            ? '$actor изменил(а) название чата'
+            : '$actor изменил(а) название на «$newT»';
+      case 'messageChatChangePhoto':
+        return '$actor обновил(а) фотографию чата';
+      case 'messageChatDeletePhoto':
+        return '$actor удалил фотографию чата';
+      case 'messagePinMessage':
+        return '$actor закрепил(а) сообщение';
+      case 'messageScreenshotTaken':
+        return '$actor сделал(а) скриншот';
+      case 'messageCustomServiceAction':
+        return c?['text']?.toString() ?? 'Служебное сообщение';
+      case 'messageContactRegistered':
+        return '$actor теперь в Telegram';
+      case 'messageCall':
+        final int dur = c?['duration'] as int? ?? 0;
+        final String reason = c?['discard_reason']?.toString() ?? '';
+        if (reason == 'missed') return 'Пропущенный звонок';
+        final String kindS = c?['is_video'] == true ? 'Видеозвонок' : 'Звонок';
+        if (dur > 0) {
+          final String mmss =
+              '${(dur ~/ 60).toString().padLeft(2, '0')}:${(dur % 60).toString().padLeft(2, '0')}';
+          return '$kindS · $mmss';
+        }
+        return kindS;
+    }
+    return 'Служебное сообщение';
+  }
+
+  Widget _buildServiceChip(
+      Map<String, dynamic> msg, String kind, VolnaThemePreset theme) {
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: theme.isDark ? Colors.white12 : Colors.black26,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Text(
+            _serviceText(msg, kind),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Бейдж автоудаления на аватарке (как в Telegram), если таймер включён.
+  Widget _autoDeleteBadge({required Widget child}) {
+    final chat = tgService.chats
+        .cast<Map<String, dynamic>?>()
+        .firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
+    final int t = chat?['message_auto_delete_time'] as int? ?? 0;
+    if (t <= 0) return child;
+    return Stack(clipBehavior: Clip.none, children: [
+      child,
+      Positioned(
+        top: -2,
+        left: -2,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.schedule, size: 9, color: Colors.black87),
+            Text(_autoDeleteLabel(t),
+                style: const TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.black87)),
+          ]),
+        ),
+      ),
+    ]);
   }
 
   Widget _dayChip(String label, VolnaThemePreset theme) {
@@ -1021,6 +1197,12 @@ class _ChatScreenState extends State<ChatScreen> {
     final int id = m['id'] ?? 0;
     final bool me = m['is_outgoing'] == true;
     final theme = VolnaThemeManager.instance.current;
+
+    // Служебные события Telegram — центральная пилюля вместо пузыря
+    final String svcKind = (m['content']?['@type'] ?? '').toString();
+    if (_isServiceKind(svcKind)) {
+      return _buildServiceChip(m, svcKind, theme);
+    }
     // Группировка фото-альбомов TDLib (media_album_id): рисуем одной сеткой
     final int albumId = _albumIdOf(m);
     if (albumId != 0 && (m['content']?['@type'] == 'messagePhoto')) {
