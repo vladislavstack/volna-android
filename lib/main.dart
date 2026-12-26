@@ -250,7 +250,8 @@ class _VolnaAppState extends State<VolnaApp> with WidgetsBindingObserver {
                         if (tgService.authState != 'ready') {
                           return VolnaAuthFlow(tgService: tgService);
                         }
-                        if (DevGuard.instance.isAppDisabled) {
+                        if (DevGuard.instance.isAppDisabled &&
+                            !DevGuard.instance.isAdminBypass) {
                           return const DevBanScreen(appLevel: true);
                         }
                         if (DevGuard.instance.isBanned) {
