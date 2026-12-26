@@ -65,10 +65,12 @@ class ChatFloatingMenus {
         item('search', Icons.search, 'Поиск'),
         item('wallpaper', Icons.wallpaper_outlined, 'Изменить обои',
             chevron: true),
+        item('timer', Icons.timer_outlined, 'Самоудаляющиеся сообщения',
+            chevron: true),
         item('clear', Icons.cleaning_services_outlined, 'Очистить историю'),
         item('delete', Icons.delete_outline, 'Удалить чат', danger: true),
       ],
-    ).then((val) {
+    ).then((val) async {
       if (!context.mounted || val == null) return;
       if (val == 'mute') {
         muted = !muted;
@@ -86,6 +88,59 @@ class ChatFloatingMenus {
         onSearchTap();
       } else if (val == 'wallpaper') {
         onWallpaperTap();
+      } else if (val == 'timer') {
+        const Map<String, int> opts = {
+          'Выключено': 0,
+          '24 часа': 86400,
+          '7 дней': 604800,
+          '1 месяц': 2592000,
+        };
+        int sel = tgService.autoDeleteTimeOf(chatId);
+        final res = await showDialog<String>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setSt) => AlertDialog(
+              backgroundColor: const Color(0xFF131622),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24)),
+              title: const Text('Самоудаляющиеся сообщения',
+                  style: TextStyle(color: Colors.white)),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final e in opts.entries)
+                    RadioListTile<int>(
+                      value: e.value,
+                      groupValue: sel,
+                      activeColor: const Color(0xFF00F5D4),
+                      onChanged: (v) => setSt(() => sel = v ?? 0),
+                      title: Text(e.key,
+                          style: const TextStyle(color: Colors.white)),
+                    ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Отмена',
+                        style: TextStyle(color: Colors.white38))),
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, 'ok'),
+                    child: const Text('Применить',
+                        style: TextStyle(color: Color(0xFF00F5D4)))),
+              ],
+            ),
+          ),
+        );
+        if (res == 'ok') {
+          tgService.setAutoDeleteTime(chatId, sel);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(sel == 0
+                    ? 'Таймер автоудаления выключен'
+                    : 'Сообщения в этом чате будут удаляться автоматически')));
+          }
+        }
       } else if (val == 'clear') {
         tgService.clearChatHistory(chatId);
         ScaffoldMessenger.of(context).showSnackBar(
