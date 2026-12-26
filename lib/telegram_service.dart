@@ -129,6 +129,9 @@ class TelegramService extends ChangeNotifier {
   final Map<int, Map<String, dynamic>> userFullCache = {};
   // Вкладки профиля: публикации (истории), ссылки и музыка из чата
   final Map<int, List<Map<String, dynamic>>> chatStoriesCache = {};
+
+  /// Последняя ошибка загрузки публикаций канала (для таба «Публикации»)
+  final Map<int, String> chatStoriesError = {};
   final Map<int, List<Map<String, dynamic>>> chatLinkFiles = {};
   final Map<int, List<Map<String, dynamic>>> chatAudioFiles = {};
   final Map<int, List<Map<String, dynamic>>> chatPollFiles = {};
@@ -866,6 +869,7 @@ class TelegramService extends ChangeNotifier {
         chatStoriesCache[cId] = (u['stories'] as List<dynamic>? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
+        chatStoriesError.remove(cId);
         notifyListeners();
       }
     } else if (type == 'messages' &&
@@ -1049,7 +1053,15 @@ class TelegramService extends ChangeNotifier {
     } else if (type == 'error') {
       _loadingMoreChats = false;
       final msg = u['message']?.toString() ?? '';
-      if (msg.contains('USER_IS_BLOCKED') && activeChatId != null) {
+      final String exErr = (u['@extra']?.toString() ?? '');
+      if (exErr.startsWith('stories_')) {
+        // Ошибка публикаций канала: показываем её в табе «Публикации»
+        final int sId = int.tryParse(exErr.substring(8)) ?? 0;
+        if (sId > 0) {
+          chatStoriesError[sId] = msg;
+          notifyListeners();
+        }
+      } else if (msg.contains('USER_IS_BLOCKED') && activeChatId != null) {
         // Меня заблокировали: чат показывает баннер вместо поля ввода
         blockedByPeerChatIds.add(activeChatId!);
         notifyListeners();
@@ -1592,6 +1604,13 @@ class TelegramService extends ChangeNotifier {
       'limit': 20,
       '@extra': 'stories_$chatId',
     });
+  }
+
+  /// Повторная загрузка публикаций канала после ошибки.
+  void retryChatStories(int chatId) {
+    chatStoriesCache.remove(chatId);
+    chatStoriesError.remove(chatId);
+    requestChatStories(chatId);
   }
 
   void requestSupergroupFull(int chatId) {
