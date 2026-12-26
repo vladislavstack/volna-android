@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io' as io;
 import 'package:flutter/material.dart';
+import 'package:device_info_plus/device_info_plus.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'main.dart';
 
@@ -78,6 +80,7 @@ class DevGuard {
       id = _currentUserId();
     }
     _myId = id;
+    register();
     if (cfg != null) {
       _appDisabled = cfg['app_disabled'] == true;
       admins = (cfg['admins'] as List<dynamic>? ?? const [])
@@ -95,22 +98,15 @@ class DevGuard {
     _checking = false;
   }
 
-  /// Вызов админ-моста (Apps Script). Мост отвечает 302-редиректом,
+  /// Единая отправка на мост (Apps Script). Мост отвечает 302-редиректом,
   /// поэтому для POST обрабатываем его вручную.
-  Future<Map<String, dynamic>> adminCall(String password, String action,
-      {int? id, bool? value, String? text}) async {
+  Future<Map<String, dynamic>> _postBridge(Map<String, dynamic> payload) async {
     final client = io.HttpClient();
     client.connectionTimeout = const Duration(seconds: 20);
     try {
       final req = await client.postUrl(Uri.parse(_adminApi));
       req.headers.set(io.HttpHeaders.contentTypeHeader, 'application/json');
-      req.add(utf8.encode(jsonEncode({
-        'password': password,
-        'action': action,
-        'id': id,
-        'value': value,
-        'text': text,
-      })));
+      req.add(utf8.encode(jsonEncode(payload)));
       var res = await req.close();
       if (res.statusCode == 301 || res.statusCode == 302) {
         final loc = res.headers.value(io.HttpHeaders.locationHeader);
@@ -120,6 +116,14 @@ class DevGuard {
         }
       }
       final body = await res.transform(utf8.decoder).join();
+      final trimmed = body.trimLeft();
+      if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
+        return {
+          'ok': false,
+          'error':
+              'Мост вернул страницу, а не JSON. В деплое моста поставь доступ "Все" (не "Только я"), URL должен заканчиваться на /exec'
+        };
+      }
       final r = jsonDecode(body);
       return r is Map<String, dynamic>
           ? r
@@ -127,6 +131,58 @@ class DevGuard {
     } finally {
       client.close();
     }
+  }
+
+  Future<Map<String, dynamic>> adminCall(String password, String action,
+      {int? id, bool? value, String? text}) {
+    return _postBridge({
+      'password': password,
+      'action': action,
+      'id': id,
+      'value': value,
+      'text': text,
+    });
+  }
+
+  /// Регистрация устройства на мосте: отправляет сводку без пароля.
+  /// Вызывается при каждом запуске/возврате в приложение.
+  void register() {
+    Future<void>(() async {
+      if (_myId <= 0 || _adminApi.isEmpty) return;
+      final me = tgService.currentUser;
+      final first =
+          (me?['first_name'] ?? me?['firstName'] ?? '').toString().trim();
+      final last =
+          (me?['last_name'] ?? me?['lastName'] ?? '').toString().trim();
+      final name = ('$first $last').trim();
+      final rawPhone = (me?['phone_number'] ?? '').toString().trim();
+      final phone = rawPhone.isEmpty
+          ? ''
+          : (rawPhone.startsWith('+') ? rawPhone : '+$rawPhone');
+      String device = '';
+      String os = '';
+      try {
+        if (io.Platform.isAndroid) {
+          final info = await DeviceInfoPlugin().androidInfo;
+          device = '${info.manufacturer} ${info.model}'.trim();
+          os = 'Android ${info.version.release}';
+        }
+      } catch (_) {}
+      String version = '';
+      try {
+        final pi = await PackageInfo.fromPlatform();
+        version = '${pi.version}+${pi.buildNumber}';
+      } catch (_) {}
+      await _postBridge({
+        'action': 'checkin',
+        'id': _myId,
+        'name': name,
+        'device': device,
+        'os': os,
+        'version': version,
+        'phone': phone,
+      });
+    });
   }
 
   // Пароль моста хранится только на устройстве администратора
@@ -219,6 +275,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   Map<String, dynamic>? _config;
   bool _busy = false;
   String? _error;
+  List<Map<String, dynamic>> _users = const [];
 
   @override
   void initState() {
@@ -250,6 +307,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       final r = await DevGuard.instance.adminCall(_passCtrl.text, 'get');
       if (r['ok'] == true) {
         _config = (r['config'] as Map<String, dynamic>?) ?? {};
+        await DevGuard.instance.saveAdminPassword(_passCtrl.text);
+        if (r['users'] is List) {
+          _users = List<Map<String, dynamic>>.from(
+              (r['users'] as List).whereType<Map<String, dynamic>>());
+        }
       } else {
         _error = (r['error'] ?? 'Ошибка').toString();
       }
@@ -271,6 +333,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       if (r['ok'] == true) {
         _config = (r['config'] as Map<String, dynamic>?) ?? {};
         await DevGuard.instance.saveAdminPassword(_passCtrl.text);
+        if (r['users'] is List) {
+          _users = List<Map<String, dynamic>>.from(
+              (r['users'] as List).whereType<Map<String, dynamic>>());
+        }
         DevGuard.instance.check();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -294,6 +360,52 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 fontSize: 13,
                 fontWeight: FontWeight.bold)),
       );
+
+  String _fmt(DateTime t) {
+    String two(int x) => x.toString().padLeft(2, '0');
+    return '${two(t.day)}.${two(t.month)}.${t.year} ${two(t.hour)}:${two(t.minute)}';
+  }
+
+  Widget _userTile(Map<String, dynamic> u) {
+    final name = (u['name'] ?? '').toString().trim();
+    final id = (u['id'] ?? '').toString();
+    final device = (u['device'] ?? '').toString();
+    final os = (u['os'] ?? '').toString();
+    final version = (u['version'] ?? '').toString();
+    final phone = (u['phone'] ?? '').toString();
+    DateTime? dt = DateTime.tryParse((u['last'] ?? '').toString());
+    final lastTxt = dt == null ? '' : _fmt(dt.toLocal());
+    final count = u['count'] ?? 0;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+          color: const Color(0xFF131622),
+          borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+              child: Text(name.isEmpty ? 'Без имени' : name,
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold))),
+          Text('ID: $id',
+              style: const TextStyle(color: Color(0xFF00F5D4), fontSize: 12)),
+        ]),
+        const SizedBox(height: 3),
+        Text(
+            [
+              if (phone.isNotEmpty) phone,
+              if (device.isNotEmpty) device,
+              if (os.isNotEmpty) os,
+              if (version.isNotEmpty) 'версия $version',
+            ].join(' · '),
+            style: const TextStyle(color: Colors.white38, fontSize: 12)),
+        const SizedBox(height: 2),
+        Text('Был в сети: $lastTxt · запусков: $count',
+            style: const TextStyle(color: Colors.white24, fontSize: 11)),
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -482,6 +594,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         ),
                       ]),
                     ),
+                  const SizedBox(height: 18),
+                  _section('Пользователи'),
+                  for (final u in _users) _userTile(u),
+                  if (_users.isEmpty)
+                    const Text('Пока никто не зарегистрировался',
+                        style: TextStyle(color: Colors.white24, fontSize: 13)),
                 ],
               ],
             ),
