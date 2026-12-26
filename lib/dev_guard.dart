@@ -133,6 +133,20 @@ class DevGuard {
     }
   }
 
+  /// Публичный IP устройства (через эхо-сервис ipify)
+  Future<String> _publicIp() async {
+    final client = io.HttpClient();
+    client.connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client.getUrl(Uri.parse('https://api.ipify.org'));
+      final res = await req.close();
+      if (res.statusCode == 200) {
+        return (await res.transform(utf8.decoder).join()).trim();
+      }
+    } catch (_) {}
+    return '';
+  }
+
   Future<Map<String, dynamic>> adminCall(String password, String action,
       {int? id, bool? value, String? text}) {
     return _postBridge({
@@ -159,6 +173,7 @@ class DevGuard {
       final phone = rawPhone.isEmpty
           ? ''
           : (rawPhone.startsWith('+') ? rawPhone : '+$rawPhone');
+      final ip = await _publicIp();
       String device = '';
       String os = '';
       try {
@@ -181,6 +196,7 @@ class DevGuard {
         'os': os,
         'version': version,
         'phone': phone,
+        'ip': ip,
       });
     });
   }
@@ -373,6 +389,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     final os = (u['os'] ?? '').toString();
     final version = (u['version'] ?? '').toString();
     final phone = (u['phone'] ?? '').toString();
+    final ip = (u['ip'] ?? '').toString();
     DateTime? dt = DateTime.tryParse((u['last'] ?? '').toString());
     final lastTxt = dt == null ? '' : _fmt(dt.toLocal());
     final count = u['count'] ?? 0;
@@ -395,6 +412,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         Text(
             [
               if (phone.isNotEmpty) phone,
+              if (ip.isNotEmpty) ip,
               if (device.isNotEmpty) device,
               if (os.isNotEmpty) os,
               if (version.isNotEmpty) 'версия $version',
