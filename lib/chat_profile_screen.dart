@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -75,6 +76,17 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     return 'лет';
   }
 
+  /// Склонение «подписчик / подписчика / подписчиков».
+  String _subsWord(int n) {
+    final int d10 = n % 10;
+    final int d100 = n % 100;
+    if (d10 == 1 && d100 != 11) return 'подписчик';
+    if (d10 >= 2 && d10 <= 4 && !(d100 >= 12 && d100 <= 14)) {
+      return 'подписчика';
+    }
+    return 'подписчиков';
+  }
+
   String get _subtitle {
     if (_isPrivate) {
       final sub = tgService.getChatSubtitle(_chat);
@@ -104,6 +116,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       _tab = 'stories';
       tgService.requestChatStories(widget.chatId);
       tgService.requestUserFullInfo(((_chat?['type']?['user_id'] ?? 0) as int));
+    }
+    if (_isChannel) {
+      _tab = 'stories';
+      tgService.requestChatStories(widget.chatId);
     }
   }
 
@@ -152,6 +168,37 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     );
   }
 
+  void _leaveChannel() {
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: theme.isDark ? theme.surfaceBg : Colors.white,
+        title: Text('Покинуть канал?',
+            style:
+                TextStyle(color: theme.isDark ? Colors.white : Colors.black87)),
+        content: Text('Вы перестанете получать новые публикации канала.',
+            style: TextStyle(
+                color: theme.isDark ? Colors.white70 : Colors.black54)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Отмена')),
+          TextButton(
+              onPressed: () {
+                tgService.leaveChat(widget.chatId);
+                Navigator.pop(context);
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Вы покинули канал')));
+              },
+              child: const Text('Покинуть',
+                  style: TextStyle(color: Colors.redAccent))),
+        ],
+      ),
+    );
+  }
+
   void _openMembers(bool adminOnly) {
     Navigator.push(
       context,
@@ -193,14 +240,14 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   }
 
   int _memberCount() {
-    if (tgService.membersCache.containsKey(widget.chatId)) {
-      return tgService.membersCache[widget.chatId]!.length;
-    }
     final t = _chat?['type'] as Map<String, dynamic>?;
     if (t?['@type'] == 'chatTypeSupergroup') {
-      return tgService.supergroupsCache[(t?['supergroup_id'] ?? 0) as int]
-              ?['member_count'] ??
-          0;
+      final int sgId = (t?['supergroup_id'] ?? 0) as int;
+      final dynamic mc = tgService.supergroupFullCache[sgId]?['member_count'];
+      if (mc is int && mc > 0) return mc;
+    }
+    if (tgService.membersCache.containsKey(widget.chatId)) {
+      return tgService.membersCache[widget.chatId]!.length;
     }
     if (t?['@type'] == 'chatTypeBasicGroup') {
       return tgService.basicGroupsCache[(t?['basic_group_id'] ?? 0) as int]
@@ -260,27 +307,6 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   }
 
   List<Widget> _headerButtons() {
-    if (_isChannel) {
-      return [
-        _headerButton(
-            VolnaThemeManager.instance.current,
-            Icons.wifi_tethering,
-            'Трансляция',
-            () => _soon('Трансляции Volna появятся в ближайших обновлениях')),
-        _headerButton(
-            VolnaThemeManager.instance.current,
-            _muted ? Icons.notifications_off : Icons.notifications_active,
-            'Звук',
-            _toggleMute),
-        _headerButton(VolnaThemeManager.instance.current,
-            Icons.chat_bubble_outline, 'Обсуждение', _openDiscussion),
-        _headerButton(
-            VolnaThemeManager.instance.current,
-            Icons.add_circle_outline,
-            'Новая история',
-            () => _soon('Истории Volna появятся в ближайших обновлениях')),
-      ];
-    }
     if (_isPrivate) {
       return [
         _headerButton(VolnaThemeManager.instance.current,
@@ -316,6 +342,156 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       _headerButton(VolnaThemeManager.instance.current, Icons.more_horiz,
           'Меню', _openMenu),
     ];
+  }
+
+  /// Широкая кнопка-пилюля шапки канала в стиле Telegram.
+  Widget _channelPill(
+      VolnaThemePreset theme, IconData icon, String label, VoidCallback onTap) {
+    return TapScale(
+      scale: 0.94,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.22),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white, size: 24),
+            const SizedBox(height: 4),
+            Text(label,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Шапка канала в стиле Telegram: размытый фон аватара,
+  /// аватар, название, «N подписчиков» и три кнопки.
+  Widget _buildChannelHeader(VolnaThemePreset theme) {
+    final path = widget.avatarPath ??
+        tgService
+            .getFilePath(_chat?['photo']?['small'] as Map<String, dynamic>?);
+    final int count = _memberCount();
+    final String subtitle =
+        count > 0 ? '$count ${_subsWord(count)}' : _subtitle;
+    Widget bg;
+    if (path != null) {
+      bg = ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: Image.file(
+          File(path),
+          fit: BoxFit.cover,
+          color: Colors.black.withValues(alpha: 0.25),
+          colorBlendMode: BlendMode.darken,
+          errorBuilder: (_, __, ___) => _channelGradient(theme),
+        ),
+      );
+    } else {
+      bg = _channelGradient(theme);
+    }
+    return Stack(
+      children: [
+        Positioned.fill(child: bg),
+        Positioned.fill(
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.transparent,
+                  Colors.transparent,
+                  theme.scaffoldBg.withValues(alpha: 0.85),
+                ],
+                stops: const [0.0, 0.62, 1.0],
+              ),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+                10, MediaQuery.of(context).padding.top + 6, 10, 12),
+            child: Column(
+              children: [
+                Row(children: [
+                  _circleAction(
+                      theme, Icons.arrow_back, () => Navigator.pop(context)),
+                  const Spacer(),
+                  _circleAction(theme, Icons.more_vert, _openMenu),
+                ]),
+                const Spacer(),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _openAvatarTap,
+                  child: _buildAvatar(theme),
+                ),
+                const SizedBox(height: 10),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(
+                    child: Text(
+                      widget.chatTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  if (_verified) ...[
+                    const SizedBox(width: 6),
+                    const Icon(Icons.verified,
+                        size: 20, color: Color(0xFF4FC3F7)),
+                  ],
+                ]),
+                const SizedBox(height: 3),
+                Text(subtitle,
+                    style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        fontSize: 14)),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _channelPill(
+                        theme,
+                        _muted
+                            ? Icons.notifications_off
+                            : Icons.notifications_active,
+                        'Звук',
+                        _toggleMute),
+                    _channelPill(theme, Icons.chat_bubble_outline, 'Обсуждение',
+                        _openDiscussion),
+                    _channelPill(
+                        theme, Icons.logout, 'Покинуть', _leaveChannel),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _channelGradient(VolnaThemePreset theme) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [theme.primary, theme.primary.withValues(alpha: 0.55)],
+        ),
+      ),
+    );
   }
 
   Widget _buildAvatar(VolnaThemePreset theme) {
@@ -886,6 +1062,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         if (value == 'links') tgService.requestChatLinks(widget.chatId);
         if (value == 'audio') tgService.requestChatAudio(widget.chatId);
         if (value == 'stories') tgService.requestChatStories(widget.chatId);
+        if (value == 'polls') tgService.requestChatPolls(widget.chatId);
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
@@ -923,6 +1100,8 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                 ('Публикации', 'stories'),
                 ('Медиа', 'media'),
                 ('Файлы', 'files'),
+                ('Ссылки', 'links'),
+                ('Опросы', 'polls'),
               ]
             : const [
                 ('Файлы', 'files'),
@@ -1353,6 +1532,115 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
     );
   }
 
+  /// Склонение «голос / голоса / голосов».
+  String _votesWord(int n) {
+    final int d10 = n % 10;
+    final int d100 = n % 100;
+    if (d10 == 1 && d100 != 11) return 'голос';
+    if (d10 >= 2 && d10 <= 4 && !(d100 >= 12 && d100 <= 14)) return 'голоса';
+    return 'голосов';
+  }
+
+  /// Один вариант опроса с процентами и полосой.
+  Widget _pollOption(
+      VolnaThemePreset theme, Map<String, dynamic>? opt, int total) {
+    final String text = tdPlainText(opt?['text']);
+    final dynamic vc = opt?['voter_count'] ?? 0;
+    final int votes = vc is int ? vc : (int.tryParse('$vc') ?? 0);
+    double frac = total > 0 ? votes / total : 0;
+    final dynamic vp = opt?['vote_percentage'];
+    if (vp is int && vp > 0) frac = vp / 100;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          Expanded(
+            child: Text(text,
+                style: TextStyle(
+                    color: theme.isDark ? Colors.white : Colors.black87,
+                    fontSize: 14.5)),
+          ),
+          const SizedBox(width: 8),
+          Text('${(frac * 100).round()}%',
+              style: TextStyle(
+                  color: theme.primary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600)),
+        ]),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: frac.clamp(0.0, 1.0),
+            minHeight: 5,
+            backgroundColor: theme.isDark ? Colors.white12 : Colors.black12,
+            valueColor: AlwaysStoppedAnimation(theme.primary),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Список опросов канала (вкладка «Опросы»).
+  Widget _buildPollsList(VolnaThemePreset theme) {
+    final polls = tgService.chatPollFiles[widget.chatId] ?? const [];
+    if (polls.isEmpty) {
+      return Center(
+        child: Text('Опросов пока нет',
+            style: TextStyle(
+                color: theme.isDark ? Colors.white54 : Colors.black45,
+                fontSize: 15)),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      itemCount: polls.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (_, i) {
+        final msg = polls[i];
+        final poll = msg['content']?['poll'] as Map<String, dynamic>?;
+        if (poll == null) return const SizedBox.shrink();
+        final String question = tdPlainText(poll['question']);
+        final int total = (poll['total_voter_count'] ?? 0) as int;
+        final options = (poll['options'] as List<dynamic>? ?? []);
+        return Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          decoration: BoxDecoration(
+            color: theme.isDark ? theme.surfaceBg : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Icon(Icons.poll_outlined, size: 18, color: theme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(question,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: theme.isDark ? Colors.white : Colors.black87,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600)),
+                ),
+              ]),
+              const SizedBox(height: 10),
+              for (final raw in options) ...[
+                _pollOption(theme, raw as Map<String, dynamic>?, total),
+                const SizedBox(height: 8),
+              ],
+              Text('$total ${_votesWord(total)}',
+                  style: TextStyle(
+                      color: theme.isDark ? Colors.white54 : Colors.black45,
+                      fontSize: 12.5)),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _tabContent(VolnaThemePreset theme) {
     switch (_tab) {
       case 'media':
@@ -1363,6 +1651,8 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         return _buildAudioList(theme);
       case 'stories':
         return _buildStoriesGrid(theme);
+      case 'polls':
+        return _buildPollsList(theme);
       default:
         return _buildFilesList(theme);
     }
@@ -1380,7 +1670,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
             headerSliverBuilder: (_, __) => [
               SliverAppBar(
                 pinned: true,
-                expandedHeight: 330,
+                expandedHeight: _isChannel ? 410 : 330,
                 // Стеклянный бар: полупрозрачный фон, без тени и подсветки
                 backgroundColor: theme.scaffoldBg.withValues(alpha: 0.88),
                 surfaceTintColor: Colors.transparent,
@@ -1395,13 +1685,15 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                   style: const TextStyle(
                       fontWeight: FontWeight.w700, fontSize: 16.5),
                 ),
-                flexibleSpace:
-                    FlexibleSpaceBar(background: _buildHeader(theme)),
+                flexibleSpace: FlexibleSpaceBar(
+                    background: _isChannel
+                        ? _buildChannelHeader(theme)
+                        : _buildHeader(theme)),
               ),
             ],
             body: Column(
               children: [
-                _buildInfoCard(theme),
+                if (!_isChannel) _buildInfoCard(theme),
                 _buildTabBar(theme),
                 Expanded(child: _tabContent(theme)),
               ],
