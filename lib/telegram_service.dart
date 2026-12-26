@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:handy_tdlib_next/handy_tdlib_next.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'notification_service.dart';
 
 class TelegramService extends ChangeNotifier {
@@ -628,6 +629,19 @@ class TelegramService extends ChangeNotifier {
           notifyListeners();
         }
       }
+    } else if (type == 'updateChatDraftMessage') {
+      final int cid = _int64Of(u['chat_id']);
+      final draft = u['draft'] as Map<String, dynamic>?;
+      final txt =
+          ((draft?['text'] as Map<String, dynamic>?)?['text'])?.toString() ??
+              '';
+      drafts[cid] = txt;
+      notifyListeners();
+    } else if (type == 'storageStatistics') {
+      // Результат optimizeStorage: суммарный объём удалённых кэш-файлов
+      storageCleanedBytes = _int64Of(u['size']);
+      storageCleaning = false;
+      notifyListeners();
     } else if (type == 'updateNewChat') {
       final chat = u['chat'] as Map<String, dynamic>;
       final int chatId = chat['id'] as int;
@@ -643,6 +657,7 @@ class TelegramService extends ChangeNotifier {
           _requestedUsers.add(uId);
           _send({'@type': 'getUser', 'user_id': uId});
         }
+        if (uId > 0) _markFirstSeen(uId);
       } else if (chatType?['@type'] == 'chatTypeSupergroup') {
         final int sgId = chatType?['supergroup_id'] ?? 0;
         if (sgId > 0 &&
@@ -1084,6 +1099,8 @@ class TelegramService extends ChangeNotifier {
   }
 
   void loadMeAndContacts() {
+    _loadPhotoQuality();
+    _loadFirstSeen();
     currentUser = null;
     _send({'@type': 'getMe'});
     Future.delayed(const Duration(milliseconds: 250), () {
@@ -2058,6 +2075,161 @@ class TelegramService extends ChangeNotifier {
         'is_anonymous': true,
       },
     });
+  }
+
+  // ===== Качество отправки фото =====
+  // 0 = исходное; 2560 / 1600 / 1280 = максимальная сторона в пикселях
+  int photoSendMaxSide = 2560;
+
+  Future<void> setPhotoSendMaxSide(int v) async {
+    photoSendMaxSide = v;
+    notifyListeners();
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final f = io.File('${dir.path}/volna_send_quality.json');
+      await f.writeAsString(jsonEncode({'max_side': v}));
+    } catch (_) {}
+  }
+
+  Future<void> _loadPhotoQuality() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final f = io.File('${dir.path}/volna_send_quality.json');
+      if (await f.exists()) {
+        final d = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        photoSendMaxSide = (d['max_side'] as num?)?.toInt() ?? 2560;
+      }
+    } catch (_) {}
+  }
+
+  /// Сжимает фото перед отправкой по настройке качества.
+  /// Возвращает путь к сжатому файлу или исходный путь при ошибке.
+  Future<String> preparePhotoForSend(String path) async {
+    final maxSide = photoSendMaxSide;
+    if (maxSide <= 0) return path;
+    try {
+      final dir = await getTemporaryDirectory();
+      final out =
+          '${dir.path}/volna_send_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final ok = await FlutterImageCompress.compressAndGetFile(path, out,
+          quality: 88,
+          minWidth: maxSide,
+          minHeight: maxSide,
+          keepExif: true,
+          format: CompressFormat.jpeg);
+      return ok?.path ?? path;
+    } catch (_) {
+      return path;
+    }
+  }
+
+  // ===== Черновики сообщений (через TDLib — синхронизируются между устройствами) =====
+  final Map<int, String> drafts = {};
+
+  void saveDraft(int chatId, String text) {
+    if (chatId == 0) return;
+    drafts[chatId] = text;
+    _send({
+      '@type': 'setChatDraftMessage',
+      'chat_id': chatId,
+      'message_thread_id': 0,
+      'draft': text.trim().isEmpty
+          ? null
+          : {
+              '@type': 'inputMessageText',
+              'text': {'@type': 'formattedText', 'text': text},
+            },
+    });
+  }
+
+  String draftText(int chatId) {
+    final v = drafts[chatId];
+    return v is String ? v : '';
+  }
+
+  // ===== Таймер автоудаления сообщений чата =====
+  void setAutoDeleteTime(int chatId, int seconds) {
+    _send({
+      '@type': 'setChatMessageAutoDeleteTime',
+      'chat_id': chatId,
+      'message_auto_delete_time': seconds,
+    });
+  }
+
+  int autoDeleteTimeOf(int chatId) {
+    final chat = chats
+        .cast<Map<String, dynamic>?>()
+        .firstWhere((c) => c?['id'] == chatId, orElse: () => null);
+    return _int64Of(chat?['message_auto_delete_time']);
+  }
+
+  // ===== Очистка кэша (TDLib optimizeStorage) =====
+  int storageCleanedBytes = -1; // -1 = очистка не запускалась
+  bool storageCleaning = false;
+
+  void optimizeStorage() {
+    if (storageCleaning) return;
+    storageCleaning = true;
+    storageCleanedBytes = -1;
+    notifyListeners();
+    // Подстраховка: если TDLib не ответит за 20 секунд — снимаем флаг
+    Timer(const Duration(seconds: 20), () {
+      if (storageCleaning) {
+        storageCleaning = false;
+        notifyListeners();
+      }
+    });
+    _send({
+      '@type': 'optimizeStorage',
+      'by_chat': [],
+      'by_type': [],
+      'chat_ids': [],
+      'exclude_chat_ids': [],
+      'return_deleted_file_statistics': false,
+      'return_file_statistics': false,
+    });
+  }
+
+  // ===== «В Волне с …»: локальная дата первого знакомства =====
+  final Map<int, String> userFirstSeen = {};
+  bool _firstSeenLoaded = false;
+
+  Future<void> _loadFirstSeen() async {
+    if (_firstSeenLoaded) return;
+    _firstSeenLoaded = true;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final f = io.File('${dir.path}/volna_first_seen.json');
+      if (await f.exists()) {
+        final d = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        d.forEach((k, v) {
+          final id = int.tryParse(k);
+          if (id != null && id > 0) userFirstSeen[id] = v.toString();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _markFirstSeen(int uid) async {
+    if (uid <= 0 || userFirstSeen.containsKey(uid)) return;
+    await _loadFirstSeen();
+    if (userFirstSeen.containsKey(uid)) return;
+    final now = DateTime.now();
+    final s =
+        '${now.day.toString().padLeft(2, '0')}.${now.month.toString().padLeft(2, '0')}.${now.year}';
+    userFirstSeen[uid] = s;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final f = io.File('${dir.path}/volna_first_seen.json');
+      await f.writeAsString(
+          jsonEncode(userFirstSeen.map((k, v) => MapEntry(k.toString(), v))));
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  String firstSeenDate(int uid) {
+    if (uid <= 0) return '';
+    return userFirstSeen[uid] ?? '';
   }
 
   Map<String, dynamic>? getReplyTarget(Map<String, dynamic> msg) {
