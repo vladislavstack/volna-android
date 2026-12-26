@@ -39,6 +39,8 @@ class DevGuard {
   bool _isAdmin = false;
   int _myId = 0;
   String _adminApi = '';
+  bool _consentLoaded = false;
+  bool _consent = false;
 
   bool get isAppDisabled => _appDisabled;
   bool get isBanned => _banned;
@@ -48,6 +50,8 @@ class DevGuard {
   /// техработы не запирают админ-панель внутри приложения. По списку banned
   /// блокировка для админа НЕ снимается.
   bool get isAdminBypass => _isAdmin;
+  bool get consentLoaded => _consentLoaded;
+  bool get isConsentAccepted => _consent;
   int get myId => _myId;
   String get adminApiUrl => _adminApi;
   String message = '';
@@ -63,6 +67,7 @@ class DevGuard {
   Future<void> check() async {
     if (_checking) return;
     _checking = true;
+    if (!_consentLoaded) await loadConsent();
     Map<String, dynamic>? cfg;
     try {
       final client = io.HttpClient();
@@ -85,7 +90,7 @@ class DevGuard {
       id = _currentUserId();
     }
     _myId = id;
-    register();
+    if (_consent) register();
     if (cfg != null) {
       _appDisabled = cfg['app_disabled'] == true;
       admins = (cfg['admins'] as List<dynamic>? ?? const [])
@@ -225,6 +230,120 @@ class DevGuard {
       }
     } catch (_) {}
     return '';
+  }
+
+  /// Согласие на сбор служебных данных (файл volna_consent.json).
+  Future<void> loadConsent() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final f = io.File('${dir.path}/volna_consent.json');
+      if (await f.exists()) {
+        final d = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        _consent = d['accepted'] == true;
+      }
+    } catch (_) {}
+    _consentLoaded = true;
+  }
+
+  Future<void> acceptConsent() async {
+    _consent = true;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final f = io.File('${dir.path}/volna_consent.json');
+      await f.writeAsString(jsonEncode({'accepted': true}));
+    } catch (_) {}
+    tgService.notifyListeners();
+    check();
+  }
+}
+
+class PrivacyConsentGate extends StatefulWidget {
+  const PrivacyConsentGate({super.key});
+  @override
+  State<PrivacyConsentGate> createState() => _PrivacyConsentGateState();
+}
+
+class _PrivacyConsentGateState extends State<PrivacyConsentGate> {
+  bool _declined = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0B0E1A),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(Icons.privacy_tip_outlined,
+                    color: Color(0xFF00F5D4), size: 54),
+                const SizedBox(height: 14),
+                const Text('Конфиденциальность',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                const Text(
+                    'Прежде чем вы начнёте — приложение собирает минимум '
+                    'данных о своей работе и показывает их только '
+                    'разработчику:\n\n'
+                    '• Telegram ID и имя профиля\n'
+                    '• Телефон из профиля Telegram\n'
+                    '• Модель устройства и версия Android\n'
+                    '• Версия приложения и время запуска\n'
+                    '• IP-адрес в момент запуска\n\n'
+                    'Зачем: подсчёт пользователей и защита от '
+                    'злоупотреблений. Данные лежат в закрытой таблице '
+                    'разработчика и не передаются третьим лицам. Содержимое '
+                    'переписки не собирается — чаты работают через '
+                    'Telegram.\n\n'
+                    'Нажимая «Продолжить», вы соглашаетесь с этим.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: Colors.white70, fontSize: 14, height: 1.45)),
+                const SizedBox(height: 24),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF00F5D4),
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  icon: const Icon(Icons.check, size: 20),
+                  label: const Text('Продолжить',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  onPressed: () => DevGuard.instance.acceptConsent(),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _declined = true),
+                  child: const Text('Не продолжать',
+                      style: TextStyle(color: Colors.white38)),
+                ),
+                if (_declined) ...[
+                  const SizedBox(height: 4),
+                  const Text(
+                      'Без согласия приложение не запускается. Можно выйти '
+                      'из аккаунта или удалить приложение.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.redAccent, fontSize: 13)),
+                  TextButton(
+                    onPressed: () => tgService.logOut(),
+                    child: const Text('Выйти из аккаунта',
+                        style: TextStyle(color: Colors.redAccent)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
