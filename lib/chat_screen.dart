@@ -1,2244 +1,2026 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:ui' as ui;
-import 'dart:io' as io;
-import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
-import 'package:handy_tdlib_next/handy_tdlib_next.dart';
+import 'dart:io';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:video_player/video_player.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'notification_service.dart';
+import 'main.dart';
+import 'postcard_generator.dart';
+import 'message_actions_overlay.dart';
+import 'chat_menus.dart';
+import 'media_panels.dart';
+import 'update_and_video.dart';
+import 'photo_editor.dart';
+import 'animated_sticker.dart';
+import 'theme_manager.dart';
+import 'chat_settings_screen.dart';
+import 'chat_profile_screen.dart';
 
-class TelegramService extends ChangeNotifier {
-  static const int apiId = 28924286;
-  static const String apiHash = '45134d88df44dcd9b5969dd50408f42c';
+class ChatScreen extends StatefulWidget {
+  final int chatId;
+  final String chatTitle;
+  final String? avatarPath;
+  const ChatScreen(
+      {super.key,
+      required this.chatId,
+      required this.chatTitle,
+      this.avatarPath});
 
-  int? _clientId;
-  Timer? _pollingTimer;
-  Timer? _presenceTimer;
-  bool _isAppForeground = true;
-  bool _loadingMoreChats = false;
-  int _lastRequestedOldestMsgId = -1;
-  String? _lastPrivacyKey;
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
 
-  String authState = 'loading';
-  // Длина кода подтверждения из authorizationStateWaitCode (обычно 5, бывает 6)
-  int codeLength = 5;
-  bool _initializing = false;
-  int _lockRetries = 0;
-  String connectionStatus = 'connecting';
-  String? errorMessage;
-  String? emailPattern;
+class _ChatScreenState extends State<ChatScreen> {
+  final _msgCtrl = TextEditingController();
+  final _searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
+  final ImagePicker _picker = ImagePicker();
+  final AudioRecorder _audioRecorder = AudioRecorder();
 
-  Map<String, dynamic>? currentUser;
-  List<Map<String, dynamic>> chats = [];
-  List<Map<String, dynamic>> chatFolders = [];
-  int selectedFolderId = 0;
-  final Map<int, Map<String, dynamic>?> pinnedMessages = {};
+  bool _sendingMedia = false;
+  bool _videoNoteMode = false;
+  bool _isRecordingVideoCircle = false;
+  bool _isSearching = false;
+  bool _showMediaPanel = false;
+  bool _isRecordingVoice = false;
+  bool _isVoiceLocked = false;
+  int _recordTenths = 0;
+  int? _highlightedMsgId;
+  Timer? _recordTimer;
+  Timer? _hintTimer;
+  String? _modeHintText;
+  Map<String, dynamic>? _replyingMessage;
+  Map<String, dynamic>? _editingMessage;
 
-  final Map<int, Map<String, dynamic>> usersCache = {};
-  final Map<int, Map<String, dynamic>> supergroupsCache = {};
-  final Map<int, Map<String, dynamic>> basicGroupsCache = {};
-  final Set<int> _requestedUsers = {};
-  final Set<int> _requestedSupergroups = {};
-  List<int> contactUserIds = [];
-  List<Map<String, dynamic>> stickerSets = [];
-  List<Map<String, dynamic>> savedAnimations = [];
+  static const _months = [
+    '',
+    'января',
+    'февраля',
+    'марта',
+    'апреля',
+    'мая',
+    'июня',
+    'июля',
+    'августа',
+    'сентября',
+    'октября',
+    'ноября',
+    'декабря'
+  ];
+  Color _accent = const Color(0xFF00F5D4);
 
-  List<Map<String, dynamic>> activeSessions = [];
-  int inactiveSessionTtlDays = 365;
-  int accountTtlDays = 548;
-  final Map<String, String> privacyRules = {};
+  @override
+  void initState() {
+    super.initState();
+    tgService.openChat(widget.chatId);
+    tgService.requestSupergroupFull(widget.chatId);
+    _msgCtrl.addListener(() => setState(() {}));
+    _searchCtrl.addListener(() => setState(() {}));
+    _searchCtrl.addListener(_onSearchChanged);
+    _loadAccent();
+    _msgCtrl.addListener(_onDraftChanged);
+    Future.delayed(const Duration(milliseconds: 400), _loadDraftIntoField);
+  }
 
-  int? activeChatId;
-  List<Map<String, dynamic>> activeChatMessages = [];
-
-  final Map<int, int> lastReadOutboxIds = {};
-  final Map<int, String> downloadedFiles = {};
-  // Кэш акцентных цветов чатов (извлекается из аватарки)
-  final Map<int, Color> _accentCache = {};
-
-  /// Акцентный цвет чата: средний цвет аватарки, доведённый до сочного оттенка.
-  Future<Color> chatAccentColor(int chatId, String? avatarPath,
-      {Color fallback = const Color(0xFF00F5D4)}) async {
-    final cached = _accentCache[chatId];
-    if (cached != null) return cached;
-    Color result = fallback;
+  Future<void> _loadAccent() async {
     try {
-      if (avatarPath != null &&
-          avatarPath.isNotEmpty &&
-          io.File(avatarPath).existsSync()) {
-        final bytes = await io.File(avatarPath).readAsBytes();
-        final codec = await ui.instantiateImageCodec(bytes,
-            targetWidth: 24, targetHeight: 24);
-        final frame = await codec.getNextFrame();
-        final data =
-            await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
-        if (data != null && data.lengthInBytes >= 4) {
-          double rs = 0, gs = 0, bs = 0;
-          final int n = data.lengthInBytes ~/ 4;
-          for (int i = 0; i < data.lengthInBytes; i += 4) {
-            rs += data.getUint8(i);
-            gs += data.getUint8(i + 1);
-            bs += data.getUint8(i + 2);
-          }
-          final c = Color.fromARGB(
-              255, (rs / n).round(), (gs / n).round(), (bs / n).round());
-          final hsl = HSLColor.fromColor(c);
-          if (hsl.saturation >= 0.12) {
-            result = hsl.withSaturation(0.65).withLightness(0.58).toColor();
-          }
-        }
-      }
+      final chat = tgService.chats
+          .cast<Map<String, dynamic>?>()
+          .firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
+      final path = widget.avatarPath ??
+          tgService
+              .getFilePath(chat?['photo']?['small'] as Map<String, dynamic>?);
+      final c = await tgService.chatAccentColor(widget.chatId, path,
+          fallback: VolnaThemeManager.instance.current.primary);
+      if (mounted) setState(() => _accent = c);
     } catch (_) {}
-    _accentCache[chatId] = result;
-    return result;
   }
 
-  final Set<int> _downloadingIds = {};
-  final Map<int, List<Completer<String>>> _fileWaiters = {};
-  final Map<String, List<Map<String, dynamic>>> persistentReactions = {};
-  final List<Map<String, dynamic>> _offlineQueue = [];
-  Completer<Map<String, dynamic>>? _pendingChatCompleter;
-  // «Печатает...»: chatId -> userId, с автоочисткой через 5 секунд
-  final Map<int, int> typingUsers = {};
-  final Map<int, Timer> _typingTimers = {};
-  // Избранное (Saved Messages): чат с самим собой
-  int? selfChatId;
-  Map<String, int>? _pendingSaved;
-  // Серверный поиск по чату
-  List<Map<String, dynamic>> searchResults = [];
-  // Чёрный список: чаты, которые Я заблокировал (по updateChatBlockList)
-  final Set<int> blockedChatIds = {};
-  // Чаты, где МЕНЯ заблокировали (из ошибки USER_IS_BLOCKED при отправке)
-  final Set<int> blockedByPeerChatIds = {};
-  // Фото профиля других пользователей: userId -> список chatPhoto
-  final Map<int, List<Map<String, dynamic>>> profilePhotosCache = {};
-  // Закреплённые и архивные чаты (локальный флаг + серверный вызов)
-  final Set<int> pinnedChatIds = {};
-  final Set<int> archivedChatIds = {};
-  // Ожидающие ответов getChatHistory для превью аватаров (без отметки прочитанным)
-  final Map<String, Completer<List<Map<String, dynamic>>>> _historyWaiters = {};
-
-  // Кэш профиля чата: участники, админы, файлы, медиа, полная информация
-  final Map<int, List<Map<String, dynamic>>> membersCache = {};
-  final Map<int, List<Map<String, dynamic>>> adminsCache = {};
-  final Map<int, List<Map<String, dynamic>>> chatDocFiles = {};
-  final Map<int, List<Map<String, dynamic>>> chatMediaFiles = {};
-  final Map<int, Map<String, dynamic>> supergroupFullCache = {};
-  final Map<int, Map<String, dynamic>> userFullCache = {};
-
-  Future<void> init() async {
-    // Двойной init создаёт второй клиент на ту же базу ->
-    // TDLib отвечает "Can't lock file ... already in use".
-    if (_initializing) return;
-    _initializing = true;
-    try {
-      await _initInternal();
-    } finally {
-      _initializing = false;
-    }
-  }
-
-  Future<void> _initInternal() async {
-    await loadOfflineQueue();
-    if (apiId == 12345678 || apiHash.contains('вставьте')) {
-      authState = 'wait_phone';
-      errorMessage = 'Впишите свои apiId и apiHash в lib/telegram_service.dart';
-      notifyListeners();
-      return;
-    }
-    try {
-      await TdPlugin.initialize();
-      _clientId = TdPlugin.instance.tdCreateClientId();
-      TdPlugin.instance.tdExecute(jsonEncode(
-          {'@type': 'setLogVerbosityLevel', 'new_verbosity_level': 1}));
-
-      _pollingTimer?.cancel();
-      _pollingTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
-        if (_clientId == null) return;
-        for (int i = 0; i < 30; i++) {
-          final raw = TdPlugin.instance.tdReceive(0.0);
-          if (raw == null || raw.isEmpty) break;
-          _handleUpdate(jsonDecode(raw) as Map<String, dynamic>);
-        }
-      });
-
-      _presenceTimer?.cancel();
-      _presenceTimer = Timer.periodic(const Duration(seconds: 25), (_) {
-        if (authState == 'ready' && _isAppForeground) {
-          setOnlineStatus(true);
-        }
-      });
-
-      _send({'@type': 'getAuthorizationState'});
-    } catch (e) {
-      authState = 'wait_phone';
-      errorMessage = 'Ошибка ядра: $e';
-      notifyListeners();
-    }
-  }
-
-  void _send(Map<String, dynamic> req) {
-    if (_clientId != null)
-      TdPlugin.instance.tdSend(_clientId!, jsonEncode(req));
-  }
-
-  void setOnlineStatus(bool online) {
-    _isAppForeground = online;
-    if (_clientId != null && authState == 'ready') {
-      _send({
-        '@type': 'setOption',
-        'name': 'online',
-        'value': {'@type': 'optionValueBoolean', 'value': online},
-      });
-    }
-  }
-
-  void syncNow() {
-    if (_clientId == null || authState != 'ready') return;
-    setOnlineStatus(true);
-    loadChats(limit: 100);
-    if (activeChatId != null) {
-      _lastRequestedOldestMsgId = -1;
-      _send({
-        '@type': 'getChatHistory',
-        'chat_id': activeChatId,
-        'from_message_id': 0,
-        'offset': 0,
-        'limit': 50,
-        'only_local': false
-      });
-    }
-  }
-
-  String getUserName(int userId) {
-    final u = usersCache[userId];
-    if (u == null) {
-      if (userId > 0 && !_requestedUsers.contains(userId)) {
-        _requestedUsers.add(userId);
-        _send({'@type': 'getUser', 'user_id': userId});
-      }
-      return '';
-    }
-    return '${u['first_name'] ?? ''} ${u['last_name'] ?? ''}'.trim();
-  }
-
-  String _formatLastSeen(int wasOnline) {
-    if (wasOnline <= 0) return 'был(а) недавно';
-    final dt = DateTime.fromMillisecondsSinceEpoch(wasOnline * 1000);
-    final now = DateTime.now();
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mm = dt.minute.toString().padLeft(2, '0');
-    if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
-      return 'был(а) в $hh:$mm';
-    }
-    final yesterday = now.subtract(const Duration(days: 1));
-    if (dt.year == yesterday.year &&
-        dt.month == yesterday.month &&
-        dt.day == yesterday.day) {
-      return 'был(а) вчера в $hh:$mm';
-    }
-    return 'был(а) ${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')} в $hh:$mm';
-  }
-
-  String getChatSubtitle(Map<String, dynamic>? chat) {
-    if (chat == null) return '';
-    final type = chat['type'] as Map<String, dynamic>?;
-    final typeName = type?['@type']?.toString() ?? '';
-    if (typeName == 'chatTypePrivate') {
-      final int userId = type?['user_id'] ?? 0;
-      // Если юзер заблокировал нас: статус всегда «был(а) давно»
-      if (blockedByPeerChatIds.contains(chat['id'])) return 'был(а) давно';
-      final user = usersCache[userId];
-      if (user == null) {
-        if (userId > 0 && !_requestedUsers.contains(userId)) {
-          _requestedUsers.add(userId);
-          _send({'@type': 'getUser', 'user_id': userId});
-        }
-        return 'обновление...';
-      }
-      // Боты всегда показываются как «бот», а не как «в сети»
-      final userType = user['type'] as Map<String, dynamic>?;
-      if (userType?['@type'] == 'userTypeBot') return 'бот';
-      final status = user['status'] as Map<String, dynamic>?;
-      final stType = status?['@type']?.toString() ?? '';
-      if (stType == 'userStatusOnline') return 'в сети';
-      if (stType == 'userStatusOffline') {
-        return _formatLastSeen(status?['was_online'] ?? 0);
-      }
-      if (stType == 'userStatusRecently') return 'был(а) недавно';
-      if (stType == 'userStatusLastWeek') return 'был(а) на этой неделе';
-      if (stType == 'userStatusLastMonth') return 'был(а) в этом месяце';
-      return 'был(а) недавно';
-    } else if (typeName == 'chatTypeSupergroup') {
-      final int sgId = type?['supergroup_id'] ?? 0;
-      final sg = supergroupsCache[sgId];
-      if (sg == null && sgId > 0 && !_requestedSupergroups.contains(sgId)) {
-        _requestedSupergroups.add(sgId);
-        _send({'@type': 'getSupergroup', 'supergroup_id': sgId});
-      }
-      final int count = sg?['member_count'] ?? 0;
-      final bool isChannel = type?['is_channel'] == true;
-      if (count > 0) {
-        return isChannel ? '$count подписчиков' : '$count участников';
-      }
-      return isChannel ? 'канал' : 'группа';
-    } else if (typeName == 'chatTypeBasicGroup') {
-      final int bgId = type?['basic_group_id'] ?? 0;
-      final bg = basicGroupsCache[bgId];
-      final int count = bg?['member_count'] ?? 0;
-      return count > 0 ? '$count участников' : 'группа';
-    }
-    return '';
-  }
-
-  String? getFilePath(Map<String, dynamic>? fileObj) {
-    if (fileObj == null) return null;
-    final int id = fileObj['id'] ?? 0;
-    final local = fileObj['local'];
-    if (local != null && local['is_downloading_completed'] == true) {
-      final path = local['path']?.toString();
-      if (path != null && path.isNotEmpty) {
-        downloadedFiles[id] = path;
-        return path;
-      }
-    }
-    if (downloadedFiles.containsKey(id)) return downloadedFiles[id];
-    if (id > 0 && !_downloadingIds.contains(id)) {
-      _downloadingIds.add(id);
-      _send({
-        '@type': 'downloadFile',
-        'file_id': id,
-        'priority': 16,
-        'offset': 0,
-        'limit': 0,
-        'synchronous': false
-      });
-    }
-    return null;
-  }
-
-  /// Ждёт скачивания файла (для открытия документов): если уже скачан — путь
-  /// сразу, иначе инициирует загрузку и ждёт updateFile до 3 минут.
-  Future<String?> ensureFileDownloaded(Map<String, dynamic>? fileObj) async {
-    final done = getFilePath(fileObj);
-    if (done != null) return done;
-    if (fileObj == null) return null;
-    final int id = fileObj['id'] ?? 0;
-    if (id <= 0) return null;
-    final completer = Completer<String>();
-    final list = _fileWaiters.putIfAbsent(id, () => []);
-    if (list.length > 20) return null;
-    list.add(completer);
-    getFilePath(fileObj);
-    try {
-      return await completer.future
-          .timeout(const Duration(minutes: 3), onTimeout: () => '');
-    } catch (_) {
-      return null;
-    } finally {
-      final l = _fileWaiters[id];
-      l?.remove(completer);
-      if (l != null && l.isEmpty) _fileWaiters.remove(id);
-    }
-  }
-
-  void _sortChats() {
-    chats.sort((a, b) {
-      final posA = (a['positions'] as List<dynamic>? ?? []);
-      final posB = (b['positions'] as List<dynamic>? ?? []);
-      final orderA =
-          posA.isNotEmpty ? (posA.first['order']?.toString() ?? '0') : '0';
-      final orderB =
-          posB.isNotEmpty ? (posB.first['order']?.toString() ?? '0') : '0';
-      if (orderA.length != orderB.length)
-        return orderB.length.compareTo(orderA.length);
-      return orderB.compareTo(orderA);
+  Timer? _srchTimer;
+  void _onSearchChanged() {
+    final String q = _searchCtrl.text.trim();
+    if (q.length < 2) return;
+    _srchTimer?.cancel();
+    _srchTimer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) tgService.searchChatMessages(widget.chatId, q);
     });
   }
 
-  void selectChatFolder(int folderId) {
-    selectedFolderId = folderId;
-    if (folderId == 0) {
-      _send({
-        '@type': 'loadChats',
-        'chat_list': {'@type': 'chatListMain'},
-        'limit': 100
+  // ===== Черновики сообщений =====
+  String _lastDraft = '';
+  Timer? _draftTimer;
+
+  void _loadDraftIntoField() {
+    if (!mounted || _msgCtrl.text.isNotEmpty) return;
+    final d = tgService.draftText(widget.chatId);
+    if (d.isNotEmpty) {
+      _lastDraft = d;
+      _msgCtrl.text = d;
+    }
+  }
+
+  void _onDraftChanged() {
+    if (_editingMessage != null) return;
+    final t = _msgCtrl.text;
+    if (t == _lastDraft) return;
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 900), () {
+      if (!mounted) return;
+      _lastDraft = t;
+      tgService.saveDraft(widget.chatId, t);
+    });
+  }
+
+  // Двойной тап по сообщению = реакция «👍» (как в Telegram)
+  void _quickLike(Map<String, dynamic> m) {
+    final int id = m['id'] is int ? m['id'] as int : 0;
+    if (id == 0) return;
+    final info = m['interaction_info'] as Map<String, dynamic>?;
+    bool chosen = false;
+    for (final r in (info?['reactions'] as List<dynamic>? ?? [])) {
+      if (r['type']?['emoji'] == '👍' && r['is_chosen'] == true) chosen = true;
+    }
+    tgService.toggleReaction(widget.chatId, id, '👍', chosen);
+  }
+
+  @override
+  void dispose() {
+    _recordTimer?.cancel();
+    _hintTimer?.cancel();
+    _audioRecorder.dispose();
+    tgService.closeChat();
+    _draftTimer?.cancel();
+    if (_editingMessage == null && _msgCtrl.text != _lastDraft) {
+      tgService.saveDraft(widget.chatId, _msgCtrl.text);
+    }
+    _msgCtrl.dispose();
+    _searchCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _jumpToReply(int targetId, List<Map<String, dynamic>> list) {
+    final pos = list.indexWhere((x) => x['id'] == targetId);
+    if (pos < 0 || !_scrollCtrl.hasClients) return;
+    _scrollCtrl.animateTo(pos * 74.0,
+        duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+    setState(() => _highlightedMsgId = targetId);
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (mounted && _highlightedMsgId == targetId)
+        setState(() => _highlightedMsgId = null);
+    });
+  }
+
+  int _searchIdx = 0;
+
+  void _searchJump(int dir, List<Map<String, dynamic>> visible) {
+    if (visible.isEmpty || !_scrollCtrl.hasClients) return;
+    _searchIdx =
+        ((_searchIdx + dir) % visible.length + visible.length) % visible.length;
+    _jumpToReply(visible[_searchIdx]['id'] as int, visible);
+  }
+
+  String _fmtClock(int? epochSec) {
+    if (epochSec == null) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(epochSec * 1000);
+    return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  String _fmtDay(int? epochSec) {
+    if (epochSec == null) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(epochSec * 1000);
+    return '${d.day} ${_months[d.month]}';
+  }
+
+  bool _isSameDay(int? first, int? second) {
+    if (first == null || second == null) return true;
+    final a = DateTime.fromMillisecondsSinceEpoch(first * 1000);
+    final b = DateTime.fromMillisecondsSinceEpoch(second * 1000);
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
+  String _extractCaptionOrText(Map<String, dynamic> item) {
+    final c = item['content'] as Map<String, dynamic>?;
+    final kind = c?['@type']?.toString() ?? '';
+    if (kind == 'messageText') return c?['text']?['text']?.toString() ?? '';
+    if (kind == 'messagePhoto')
+      return c?['caption']?['text']?.toString() ?? 'Фотография';
+    if (kind == 'messageVideo' || kind == 'messageVideoNote')
+      return 'Видеосообщение';
+    if (kind == 'messageVoiceNote') return 'Голосовое сообщение';
+    if (kind == 'messageSticker')
+      return '${c?['sticker']?['emoji'] ?? '😊'} Стикер';
+    if (kind == 'messageDocument')
+      return c?['document']?['file_name']?.toString() ?? 'Документ';
+    if (kind == 'messageAudio')
+      return c?['audio']?['title']?.toString() ?? 'Аудиозапись';
+    if (kind == 'messageAnimation') return 'GIF-анимация';
+    return 'Сообщение';
+  }
+
+  void _showHintBanner(String label) {
+    _hintTimer?.cancel();
+    setState(() => _modeHintText = label);
+    _hintTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _modeHintText = null);
+    });
+  }
+
+  Future<void> _sendFromGallery() async {
+    // Мультивыбор: 1 фото — редактор, несколько — альбом в одном сообщении
+    final picked = await _picker.pickMultiImage(limit: 10);
+    if (picked.isEmpty) return;
+    if (picked.length > 1) {
+      final cap = await _askCaption() ?? '';
+      if (!mounted) return;
+      setState(() => _sendingMedia = true);
+      final paths = <String>[];
+      for (final x in picked) {
+        paths.add(await tgService.preparePhotoForSend(x.path));
+      }
+      tgService.sendPhotoAlbum(widget.chatId, paths, cap);
+      if (mounted) setState(() => _sendingMedia = false);
+      return;
+    }
+    // Редактор фото: поворот, зеркало, коррекция, рисование, текст, эмодзи.
+    // Подпись вводится прямо в редакторе, отправка — кнопкой-самолётиком.
+    // ОТМЕНА в редакторе откладывает отправку.
+    final edited = await Navigator.push<Map<String, dynamic>>(
+      context,
+      CupertinoPageRoute(
+          builder: (_) => PhotoEditorScreen(imagePath: picked.first.path)),
+    );
+    if (!mounted || edited == null) return;
+    final rawPath = (edited['path'] as String?) ?? picked.first.path;
+    final path = await tgService.preparePhotoForSend(rawPath);
+    final cap = (edited['caption'] as String?) ?? '';
+    setState(() => _sendingMedia = true);
+    tgService.sendPhotoMessage(widget.chatId, path, cap);
+    if (mounted) setState(() => _sendingMedia = false);
+  }
+
+  Future<String?> _askCaption() async {
+    final ctrl = TextEditingController();
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF131622),
+        title:
+            const Text('Подпись к фото', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+              hintText: 'Подпись (необязательно)',
+              hintStyle: TextStyle(color: Colors.white24)),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Отмена',
+                  style: TextStyle(color: Colors.white38))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('Отправить',
+                  style: TextStyle(color: Color(0xFF00F5D4)))),
+        ],
+      ),
+    );
+    return res ?? '';
+  }
+
+  String _fmtRecordTime() {
+    final secs = _recordTenths ~/ 10;
+    return '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _recordVideoCircle() async {
+    final res = await showDialog<Map<String, dynamic>>(
+      context: context,
+      barrierDismissible: false,
+      useSafeArea: false,
+      builder: (ctx) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: Stack(
+          children: [
+            LiveVideoCircleRecorder(
+              onFinished: (p, d) =>
+                  Navigator.of(ctx).pop({'path': p, 'dur': d}),
+              onCancel: () => Navigator.of(ctx).pop(null),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (res != null && res['path'] != null) {
+      final int? replyId = _replyingMessage?['id'] as int?;
+      tgService.sendVideoNoteMessage(
+          widget.chatId, res['path'] as String, (res['dur'] as int?) ?? 0,
+          replyToId: replyId);
+      if (mounted) setState(() => _replyingMessage = null);
+    }
+  }
+
+  Future<void> _beginVoiceCapture() async {
+    if (await _audioRecorder.hasPermission()) {
+      final folder = await getTemporaryDirectory();
+      final outPath =
+          '${folder.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _audioRecorder.start(
+          const RecordConfig(encoder: AudioEncoder.aacLc),
+          path: outPath);
+      setState(() {
+        _isRecordingVoice = true;
+        _isVoiceLocked = false;
+        _recordTenths = 0;
+        _modeHintText = null;
       });
-    } else {
-      _send({
-        '@type': 'loadChats',
-        'chat_list': {'@type': 'chatListFolder', 'chat_folder_id': folderId},
-        'limit': 100
+      _recordTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        if (mounted) setState(() => _recordTenths++);
       });
     }
-    notifyListeners();
   }
 
-  List<Map<String, dynamic>> getFilteredChats() {
-    if (selectedFolderId == 0) return chats;
-    return chats.where((c) {
-      final positions = c['positions'] as List<dynamic>? ?? [];
-      return positions.any((p) =>
-          p['list']?['@type'] == 'chatListFolder' &&
-          p['list']?['chat_folder_id'] == selectedFolderId);
-    }).toList();
+  Future<void> _finishVoiceCapture({bool discard = false}) async {
+    _recordTimer?.cancel();
+    String? outPath;
+    try {
+      outPath = await _audioRecorder.stop();
+    } catch (_) {}
+    final durationSec = (_recordTenths / 10).ceil();
+    setState(() {
+      _isRecordingVoice = false;
+      _isVoiceLocked = false;
+    });
+    if (!discard && outPath != null && durationSec > 0) {
+      tgService.sendVoiceMessage(widget.chatId, outPath, durationSec,
+          replyToId: _replyingMessage?['id'] as int?);
+      if (mounted) setState(() => _replyingMessage = null);
+    }
   }
 
-  Future<void> _handleUpdate(Map<String, dynamic> u) async {
-    final type = u['@type'];
-    if (type == 'updateConnectionState') {
-      final st = u['state']?['@type'];
-      if (st == 'connectionStateWaitingForNetwork') {
-        connectionStatus = 'waiting_network';
-      } else if (st == 'connectionStateConnecting' ||
-          st == 'connectionStateConnectingToProxy') {
-        connectionStatus = 'connecting';
-      } else if (st == 'connectionStateUpdating') {
-        connectionStatus = 'updating';
-      } else if (st == 'connectionStateReady') {
-        connectionStatus = 'ready';
-        if (_isAppForeground) setOnlineStatus(true);
-        _flushOfflineQueue();
-        loadChats(limit: 100);
-      }
-      notifyListeners();
-    } else if (type == 'updateAuthorizationState') {
-      final st = u['authorization_state'];
-      final stType = st['@type'];
-      if (stType == 'authorizationStateWaitTdlibParameters') {
-        final dir = await getApplicationDocumentsDirectory();
-        _send({
-          '@type': 'setTdlibParameters',
-          'database_directory': '${dir.path}/tdlib_db',
-          'files_directory': '${dir.path}/tdlib_files',
-          'use_file_database': true,
-          'use_chat_info_database': true,
-          'use_message_database': true,
-          'api_id': apiId,
-          'api_hash': apiHash,
-          'system_language_code': 'ru',
-          'device_model': io.Platform.operatingSystem,
-          'application_version': '4.3.0',
-        });
-      } else if (stType == 'authorizationStateWaitPhoneNumber') {
-        authState = 'wait_phone';
-        notifyListeners();
-      } else if (stType == 'authorizationStateWaitEmailCode') {
-        authState = 'wait_email_code';
-        emailPattern = st['code_info']?['email_address_pattern']?.toString();
-        notifyListeners();
-      } else if (stType == 'authorizationStateWaitCode') {
-        authState = 'wait_code';
-        codeLength =
-            (st['code_info']?['type']?['length'] as num?)?.toInt() ?? 5;
-        notifyListeners();
-      } else if (stType == 'authorizationStateWaitPassword') {
-        authState = 'wait_password';
-        notifyListeners();
-      } else if (stType == 'authorizationStateReady') {
-        authState = 'ready';
-        setOnlineStatus(true);
-        notifyListeners();
-        loadMeAndContacts();
-        loadChats(limit: 100);
-        _flushOfflineQueue();
-        _lockRetries = 0;
-        loadStickerSets();
-      } else if (stType == 'authorizationStateClosed') {
-        chats.clear();
-        chatFolders.clear();
-        contactUserIds.clear();
-        currentUser = null;
-        authState = 'loading';
-        notifyListeners();
-        // Ядро ещё не освободило файл базы: повторный init сразу же
-        // ловит "Can't lock file ... already in use". Даём паузу.
-        await Future.delayed(const Duration(seconds: 2));
-        await init();
-      }
-    } else if (type == 'ok') {
-      if (_loadingMoreChats) {
-        _loadingMoreChats = false;
-        Future.delayed(const Duration(milliseconds: 120), () {
-          if (authState == 'ready' && chats.length < 300) {
-            loadChats(limit: 100);
-          }
-        });
-      }
-    } else if (type == 'updateUserFullInfo') {
-      final int uid = (u['user_id'] ?? 0) as int;
-      final full = u['user_full_info'] as Map<String, dynamic>?;
-      if (uid > 0 && full != null) {
-        userFullCache[uid] = full;
-        notifyListeners();
-      }
-    } else if (type == 'updateUserStatus') {
-      final int userId = u['user_id'] ?? 0;
-      if (userId > 0) {
-        final existing = usersCache[userId];
-        if (existing != null) {
-          existing['status'] = u['status'];
-          notifyListeners();
-        } else if (!_requestedUsers.contains(userId)) {
-          _requestedUsers.add(userId);
-          _send({'@type': 'getUser', 'user_id': userId});
+  Widget _renderMessageBody(Map<String, dynamic> msg, bool isOutgoing) {
+    final c = msg['content'] as Map<String, dynamic>?;
+    final kind = c?['@type']?.toString() ?? '';
+    final cfg = ChatAppearanceManager.instance;
+    final theme = VolnaThemeManager.instance.current;
+
+    if (kind == 'messageText') {
+      return Text(c?['text']?['text']?.toString() ?? '',
+          style: TextStyle(fontSize: cfg.messageFontSize));
+    }
+    if (kind == 'messagePhoto') {
+      final sizes = c?['photo']?['sizes'] as List<dynamic>? ?? [];
+      final localPath = sizes.isNotEmpty
+          ? tgService.getFilePath(sizes.last['photo'] as Map<String, dynamic>?)
+          : null;
+      final cap = c?['caption']?['text']?.toString() ?? '';
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (localPath != null)
+          GestureDetector(
+            onTap: () => Navigator.push(
+                context,
+                CupertinoPageRoute(
+                    builder: (_) =>
+                        FullScreenImageViewer(imagePath: localPath))),
+            child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child:
+                    Image.file(File(localPath), width: 220, fit: BoxFit.cover)),
+          )
+        else
+          const SizedBox(
+              width: 180,
+              height: 120,
+              child: Center(child: CircularProgressIndicator())),
+        if (cap.isNotEmpty)
+          Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child:
+                  Text(cap, style: TextStyle(fontSize: cfg.messageFontSize))),
+      ]);
+    }
+    if (kind == 'messageSticker') {
+      final st = c?['sticker'] as Map<String, dynamic>?;
+      final emojiFallback = Text(st?['emoji']?.toString() ?? '😊',
+          style: const TextStyle(fontSize: 52));
+      final bool animated =
+          st?['is_animated'] == true || st?['is_video'] == true;
+      if (animated) {
+        final stickerPath =
+            tgService.getFilePath(st?['sticker'] as Map<String, dynamic>?);
+        if (st?['is_video'] == true) {
+          // Видео-стикеры приходят как .webm — их умеет video_player.
+          return stickerPath != null
+              ? _GifPlayer(path: stickerPath, width: 135, isSticker: true)
+              : emojiFallback;
         }
+        return AnimatedStickerWidget(
+            path: stickerPath, emoji: st?['emoji']?.toString() ?? '😊');
       }
-    } else if (type == 'updateSupergroup') {
-      final sg = u['supergroup'] as Map<String, dynamic>?;
-      if (sg != null) {
-        supergroupsCache[sg['id'] as int] = sg;
-        notifyListeners();
-      }
-    } else if (type == 'updateBasicGroup') {
-      final bg = u['basic_group'] as Map<String, dynamic>?;
-      if (bg != null) {
-        basicGroupsCache[bg['id'] as int] = bg;
-        notifyListeners();
-      }
-    } else if (type == 'updateChatFolders') {
-      chatFolders = (u['chat_folders'] as List<dynamic>? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-      for (final f in chatFolders) {
-        final int fId = f['id'] ?? 0;
-        if (fId != 0) {
-          _send({
-            '@type': 'loadChats',
-            'chat_list': {'@type': 'chatListFolder', 'chat_folder_id': fId},
-            'limit': 50
-          });
-        }
-      }
-      notifyListeners();
-    } else if (type == 'updateChatPinnedMessage') {
-      final int cId = u['chat_id'] ?? 0;
-      final int pId = u['pinned_message_id'] ?? 0;
-      if (pId == 0) {
-        pinnedMessages[cId] = null;
-        notifyListeners();
-      } else {
-        _send({'@type': 'getChatPinnedMessage', 'chat_id': cId});
-      }
-    } else if (type == 'message') {
-      final int cId = u['chat_id'] ?? 0;
-      if (u['is_pinned'] == true) {
-        pinnedMessages[cId] = u;
-        notifyListeners();
-      }
-    } else if (type == 'updateUser') {
-      final user = u['user'] as Map<String, dynamic>;
-      usersCache[user['id'] as int] = user;
-      if (currentUser != null && user['id'] == currentUser!['id']) {
-        currentUser = user;
-      }
-      notifyListeners();
-    } else if (type == 'user') {
-      usersCache[u['id'] as int] = u;
-      if (currentUser == null || u['id'] == currentUser!['id']) {
-        currentUser = u;
-      }
-      notifyListeners();
-    } else if (type == 'users') {
-      contactUserIds =
-          (u['user_ids'] as List<dynamic>? ?? []).map((e) => e as int).toList();
-      for (final id in contactUserIds) {
-        _send({'@type': 'getUser', 'user_id': id});
-      }
-      notifyListeners();
-    } else if (type == 'stickerSets') {
-      // Ответ getAllInstalledStickerSets (есть не во всех версиях TDLib).
-      // id набора — int64 и приходит СТРОКОЙ, парсим безопасно.
-      final List<Map<String, dynamic>> incoming =
-          (u['sets'] as List<dynamic>? ?? [])
-              .map((e) => Map<String, dynamic>.from(e as Map))
-              .toList();
-      final bool isAnimated =
-          u['sticker_type']?['@type'] == 'stickerTypeAnimated';
-      final Map<int, Map<String, dynamic>> merged = {};
-      for (final st in [...stickerSets, ...incoming]) {
-        final bool anim = st['sticker_type']?['@type'] == 'stickerTypeAnimated';
-        if (anim == isAnimated) merged[_int64Of(st['id'])] = st;
-      }
-      stickerSets = merged.values.toList();
-      for (final st in stickerSets) {
-        st['id'] = _int64Of(st['id']);
-      }
-      _loadMissingStickerSets();
-      notifyListeners();
-    } else if (type == 'stickerSetIds') {
-      // Ответ getInstalledStickerSets — список id наборов (в любой TDLib).
-      // Добираем каждый набор целиком.
-      int requested = 0;
-      for (final raw in (u['sticker_set_ids'] as List<dynamic>? ?? [])) {
-        if (requested >= 60) break;
-        final int sid = _int64Of(raw);
-        if (sid <= 0) continue;
-        final known = stickerSets
-            .any((s) => _int64Of(s['id']) == sid && s['stickers'] != null);
-        if (!known) {
-          _send({'@type': 'getStickerSet', 'set_id': sid});
-          requested++;
-        }
-      }
-      notifyListeners();
-    } else if (type == 'stickerSet') {
-      // id набора — строка (int64): сравнение только через _int64Of,
-      // иначе набор не найдётся и стикеры не отрисуются.
-      final int sid = _int64Of(u['id']);
-      if (sid > 0) {
-        final obj = Map<String, dynamic>.from(u);
-        obj['id'] = sid;
-        final idx = stickerSets.indexWhere((s) => _int64Of(s['id']) == sid);
-        if (idx >= 0) {
-          stickerSets[idx] = obj;
-        } else {
-          stickerSets.add(obj);
-        }
-        // Превью стикеров качаем сразу, чтобы панель показала картинки
-        for (final stRaw in (u['stickers'] as List<dynamic>? ?? []).take(30)) {
-          final st = stRaw as Map<String, dynamic>?;
-          getFilePath(st?['thumbnail']?['file'] as Map<String, dynamic>?);
-        }
-        notifyListeners();
-      }
-    } else if (type == 'animations') {
-      savedAnimations = (u['animations'] as List<dynamic>? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-      // Превью GIF качаем сразу
-      for (final a in savedAnimations.take(24)) {
-        getFilePath(a['thumbnail']?['file'] as Map<String, dynamic>?);
-      }
-      notifyListeners();
-    } else if (type == 'updateFile') {
-      final file = u['file'] as Map<String, dynamic>?;
-      if (file != null && file['local']?['is_downloading_completed'] == true) {
-        final String path = file['local']?['path']?.toString() ?? '';
-        if (path.isNotEmpty) {
-          downloadedFiles[file['id'] ?? 0] = path;
-          _downloadingIds.remove(file['id'] ?? 0);
-          final waiters = _fileWaiters.remove(file['id'] ?? 0);
-          if (waiters != null) {
-            for (final w in waiters) {
-              if (!w.isCompleted) w.complete(path);
+      final localPath =
+          tgService.getFilePath(st?['sticker'] as Map<String, dynamic>?);
+      return localPath != null
+          ? Image.file(File(localPath),
+              width: 135,
+              height: 135,
+              errorBuilder: (_, __, ___) => emojiFallback)
+          : emojiFallback;
+    }
+    if (kind == 'messageAnimation') {
+      final localPath = tgService
+          .getFilePath(c?['animation']?['animation'] as Map<String, dynamic>?);
+      return localPath != null
+          ? _GifPlayer(path: localPath, width: 210)
+          : const Text('👾 GIF-анимация');
+    }
+    if (kind == 'messageVoiceNote') {
+      final localPath = tgService
+          .getFilePath(c?['voice_note']?['voice'] as Map<String, dynamic>?);
+      return _PlaybackTile(
+        localPath: localPath,
+        durationSec: (c?['voice_note']?['duration'] ?? 1) is int
+            ? (c?['voice_note']?['duration'] ?? 1) as int
+            : 1,
+        chatId: widget.chatId,
+        messageId: (msg['id'] is int)
+            ? msg['id'] as int
+            : int.tryParse('${msg['id'] ?? ''}') ?? 0,
+        kind: 'voice',
+        title: 'Голосовое сообщение',
+      );
+    }
+    if (kind == 'messageVideoNote' || kind == 'messageVideo') {
+      final fileObj = kind == 'messageVideoNote'
+          ? c?['video_note']?['video']
+          : c?['video']?['video'];
+      final dur = kind == 'messageVideoNote'
+          ? (c?['video_note']?['duration'] ?? 3)
+          : (c?['video']?['duration'] ?? 3);
+      return VideoCirclePlayer(
+          localPath: tgService.getFilePath(fileObj as Map<String, dynamic>?),
+          duration: dur);
+    }
+    if (kind == 'messageDocument') {
+      final doc = c?['document'] as Map<String, dynamic>?;
+      final fName = doc?['file_name']?.toString() ?? 'Документ';
+      tgService.getFilePath(doc?['document'] as Map<String, dynamic>?);
+      return GestureDetector(
+        onTap: () => _openDocument(doc, fName),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.insert_drive_file_rounded, color: theme.primary, size: 28),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(fName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600))),
+          const SizedBox(width: 6),
+          Icon(Icons.open_in_new, size: 16, color: theme.primary),
+        ]),
+      );
+    }
+    if (kind == 'messageAudio') {
+      final aud = c?['audio'] as Map<String, dynamic>?;
+      final title = aud?['title']?.toString() ??
+          aud?['file_name']?.toString() ??
+          'Аудиозапись';
+      final localPath =
+          tgService.getFilePath(aud?['audio'] as Map<String, dynamic>?);
+      return _PlaybackTile(
+        localPath: localPath,
+        durationSec:
+            (aud?['duration'] ?? 1) is int ? (aud?['duration'] ?? 1) as int : 1,
+        chatId: widget.chatId,
+        messageId: (msg['id'] is int)
+            ? msg['id'] as int
+            : int.tryParse('${msg['id'] ?? ''}') ?? 0,
+        kind: 'audio',
+        title: title,
+      );
+    }
+    return Text(_extractCaptionOrText(msg),
+        style: TextStyle(fontSize: cfg.messageFontSize));
+  }
+
+  /// Скачивает документ и открывает его системным просмотрщиком.
+  Future<void> _openDocument(Map<String, dynamic>? doc, String fName) async {
+    if (doc == null) return;
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 2),
+        content: Text('Скачиваю $fName...')));
+    final String? path = await tgService.ensureFileDownloaded(doc['document']);
+    if (!mounted) return;
+    if (path == null || path.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Не удалось скачать $fName — попробуй ещё раз')));
+      return;
+    }
+    try {
+      await OpenFilex.open(path);
+    } catch (_) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Нет приложения, которое открывает $fName')));
+    }
+  }
+
+  PreferredSizeWidget _buildTopBar(dynamic theme, String statusSub) {
+    return AppBar(
+      backgroundColor: theme.surfaceBg,
+      titleSpacing: 0,
+      title: _isSearching
+          ? TextField(
+              controller: _searchCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                  hintText: 'Поиск в чате...', border: InputBorder.none),
+            )
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.push(
+                context,
+                CupertinoPageRoute(
+                  builder: (_) => ChatProfileScreen(
+                      chatId: widget.chatId,
+                      chatTitle: widget.chatTitle,
+                      avatarPath: widget.avatarPath),
+                ),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 19,
+                    backgroundColor: theme.secondary.withValues(alpha: 0.25),
+                    backgroundImage:
+                        tgService.blockedByPeerChatIds.contains(widget.chatId)
+                            ? null
+                            : (widget.avatarPath != null
+                                ? FileImage(File(widget.avatarPath!))
+                                : null),
+                    child: (tgService.blockedByPeerChatIds
+                                .contains(widget.chatId) ||
+                            widget.avatarPath == null)
+                        ? Icon(Icons.person, color: theme.primary, size: 20)
+                        : null,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.chatTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.bold)),
+                        if (statusSub.isNotEmpty)
+                          Text(statusSub,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: statusSub == 'в сети'
+                                      ? theme.primary
+                                      : Colors.grey)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      actions: [
+        IconButton(
+          icon: Icon(_isSearching ? Icons.close : Icons.search),
+          onPressed: () => setState(() {
+            _isSearching = !_isSearching;
+            if (!_isSearching) {
+              _searchCtrl.clear();
+              _srchTimer?.cancel();
+              tgService.clearSearchResults();
             }
-          }
-          notifyListeners();
-        }
-      }
-    } else if (type == 'updateChatDraftMessage') {
-      final int cid = _int64Of(u['chat_id']);
-      final draft = u['draft'] as Map<String, dynamic>?;
-      final txt =
-          ((draft?['text'] as Map<String, dynamic>?)?['text'])?.toString() ??
-              '';
-      drafts[cid] = txt;
-      notifyListeners();
-    } else if (type == 'storageStatistics') {
-      // Результат optimizeStorage: суммарный объём удалённых кэш-файлов
-      storageCleanedBytes = _int64Of(u['size']);
-      storageCleaning = false;
-      notifyListeners();
-    } else if (type == 'updateNewChat') {
-      final chat = u['chat'] as Map<String, dynamic>;
-      final int chatId = chat['id'] as int;
-      if (chat['last_read_outbox_message_id'] != null) {
-        lastReadOutboxIds[chatId] = chat['last_read_outbox_message_id'] as int;
-      }
-      final chatType = chat['type'] as Map<String, dynamic>?;
-      if (chatType?['@type'] == 'chatTypePrivate') {
-        final int uId = chatType?['user_id'] ?? 0;
-        if (uId > 0 &&
-            !usersCache.containsKey(uId) &&
-            !_requestedUsers.contains(uId)) {
-          _requestedUsers.add(uId);
-          _send({'@type': 'getUser', 'user_id': uId});
-        }
-        if (uId > 0) _markFirstSeen(uId);
-      } else if (chatType?['@type'] == 'chatTypeSupergroup') {
-        final int sgId = chatType?['supergroup_id'] ?? 0;
-        if (sgId > 0 &&
-            !supergroupsCache.containsKey(sgId) &&
-            !_requestedSupergroups.contains(sgId)) {
-          _requestedSupergroups.add(sgId);
-          _send({'@type': 'getSupergroup', 'supergroup_id': sgId});
-        }
-      }
-      if ((chat['positions'] as List<dynamic>? ?? [])
-          .any((p) => p['list']?['@type'] == 'chatListArchive')) {
-        archivedChatIds.add(chatId);
-      }
-      final idx = chats.indexWhere((c) => c['id'] == chatId);
-      if (idx >= 0) {
-        chats[idx] = chat;
-      } else {
-        chats.add(chat);
-      }
-      _sortChats();
-      notifyListeners();
-    } else if (type == 'updateChatLastMessage') {
-      final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
-      if (idx >= 0) {
-        chats[idx]['last_message'] = u['last_message'];
-        if (u['positions'] != null) chats[idx]['positions'] = u['positions'];
-        _sortChats();
-        notifyListeners();
-      }
-    } else if (type == 'updateChatPosition') {
-      final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
-      if (idx >= 0 && u['position'] != null) {
-        final existing =
-            List<dynamic>.from(chats[idx]['positions'] as List<dynamic>? ?? []);
-        final newPos = u['position'] as Map<String, dynamic>;
-        existing.removeWhere((p) =>
-            p['list']?['@type'] == newPos['list']?['@type'] &&
-            p['list']?['chat_folder_id'] == newPos['list']?['chat_folder_id']);
-        if ((newPos['order']?.toString() ?? '0') != '0') {
-          existing.add(newPos);
-          // Чат ушёл в архив / вернулся из архива
-          if (newPos['list']?['@type'] == 'chatListArchive') {
-            archivedChatIds.add(u['chat_id'] as int);
-          } else if (newPos['list']?['@type'] == 'chatListMain') {
-            archivedChatIds.remove(u['chat_id'] as int);
-          }
-        }
-        chats[idx]['positions'] = existing;
-        _sortChats();
-        notifyListeners();
-      }
-    } else if (type == 'updateChatReadInbox') {
-      final idx = chats.indexWhere((c) => c['id'] == u['chat_id']);
-      if (idx >= 0) {
-        chats[idx]['unread_count'] = u['unread_count'] ?? 0;
-        notifyListeners();
-      }
-    } else if (type == 'chatMembers') {
-      final String extra = u['@extra']?.toString() ?? '';
-      final List<Map<String, dynamic>> list =
-          (u['members'] as List<dynamic>? ?? [])
-              .map((e) => Map<String, dynamic>.from(e as Map))
-              .toList();
-      int? cId;
-      if (extra.startsWith('members_')) cId = int.tryParse(extra.substring(8));
-      if (extra.startsWith('admins_')) cId = int.tryParse(extra.substring(7));
-      if (cId != null && cId > 0) {
-        if (extra.startsWith('members_')) {
-          membersCache[cId] = list;
-        } else {
-          adminsCache[cId] = list;
-        }
-        for (final mm in list) {
-          final int uId = (mm['member_id']?['user_id'] ?? 0) as int;
-          if (uId > 0 &&
-              !usersCache.containsKey(uId) &&
-              !_requestedUsers.contains(uId)) {
-            _requestedUsers.add(uId);
-            _send({'@type': 'getUser', 'user_id': uId});
-          }
-        }
-        notifyListeners();
-      }
-    } else if (type == 'supergroupFullInfo') {
-      final String extra = u['@extra']?.toString() ?? '';
-      if (extra.startsWith('sgfull_')) {
-        final int cId = int.tryParse(extra.substring(7)) ?? 0;
-        final chat = chats
-            .cast<Map<String, dynamic>?>()
-            .firstWhere((c) => c?['id'] == cId, orElse: () => null);
-        final int sgId = (chat?['type']?['supergroup_id'] ?? 0) as int;
-        if (sgId > 0) {
-          final data = Map<String, dynamic>.from(u);
-          data.remove('@extra');
-          supergroupFullCache[sgId] = data;
-          notifyListeners();
-        }
-      }
-    } else if (type == 'chat' &&
-        (u['@extra']?.toString() ?? '') == 'selfchat') {
-      final int cId = u['id'] ?? 0;
-      if (cId > 0) selfChatId = cId;
-      final pending = _pendingSaved;
-      _pendingSaved = null;
-      if (cId > 0 && pending != null) {
-        forwardMessages(cId, pending['from']!, [pending['mid']!]);
-      }
-      notifyListeners();
-    } else if (type == 'userFullInfo') {
-      final String extra = u['@extra']?.toString() ?? '';
-      if (extra.startsWith('userfull_')) {
-        final int uId = int.tryParse(extra.substring(9)) ?? 0;
-        if (uId > 0) {
-          final data = Map<String, dynamic>.from(u);
-          data.remove('@type');
-          data.remove('@extra');
-          userFullCache[uId] = data;
-          notifyListeners();
-        }
-      }
-    } else if (type == 'chat') {
-      _pendingChatCompleter?.complete({
-        'id': u['id'],
-        'title': u['title'] ?? 'Чат',
-        'avatar': getFilePath(u['photo']?['small'])
-      });
-      _pendingChatCompleter = null;
-    } else if (type == 'updateChatBlockList') {
-      final int cId = (u['chat_id'] ?? 0) as int;
-      final bl = u['block_list'] as Map<String, dynamic>?;
-      if (bl?['@type'] == 'blockListMain') {
-        blockedChatIds.add(cId);
-      } else {
-        blockedChatIds.remove(cId);
-      }
-      notifyListeners();
-    } else if (type == 'chatPhotos') {
-      final String extra = u['@extra']?.toString() ?? '';
-      if (extra.startsWith('pphot_')) {
-        final int uId = int.tryParse(extra.substring(6)) ?? 0;
-        if (uId > 0) {
-          profilePhotosCache[uId] = (u['photos'] as List<dynamic>? ?? [])
-              .map((e) => Map<String, dynamic>.from(e as Map))
-              .toList();
-          notifyListeners();
-        }
-      }
-    } else if (type == 'updateChatReadOutbox') {
-      lastReadOutboxIds[u['chat_id'] as int] =
-          u['last_read_outbox_message_id'] as int;
-      notifyListeners();
-    } else if (type == 'messages' &&
-        (u['@extra']?.toString() ?? '').startsWith('docs_')) {
-      final int cId = int.tryParse((u['@extra'] as String).substring(5)) ?? 0;
-      if (cId > 0) {
-        chatDocFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .toList();
-        notifyListeners();
-      }
-    } else if (type == 'messages' &&
-        (u['@extra']?.toString() ?? '').startsWith('media_')) {
-      final int cId = int.tryParse((u['@extra'] as String).substring(6)) ?? 0;
-      if (cId > 0) {
-        chatMediaFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .toList();
-        notifyListeners();
-      }
-    } else if (type == 'messages' &&
-        (u['@extra']?.toString() ?? '') == 'srch') {
-      searchResults = (u['messages'] as List<dynamic>? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-      notifyListeners();
-    } else if (type == 'messages' &&
-        (u['@extra']?.toString() ?? '').startsWith('hist_')) {
-      final List<Map<String, dynamic>> list =
-          (u['messages'] as List<dynamic>? ?? [])
-              .map((e) => Map<String, dynamic>.from(e as Map))
-              .toList();
-      final w = _historyWaiters.remove((u['@extra'] as String));
-      if (w != null && !w.isCompleted) w.complete(list);
-    } else if (type == 'messages') {
-      final list = (u['messages'] as List<dynamic>? ?? []);
-      for (var m in list) {
-        final msg = m as Map<String, dynamic>;
-        if (msg['chat_id'] == activeChatId &&
-            !activeChatMessages.any((x) => x['id'] == msg['id'])) {
-          activeChatMessages.add(msg);
-        }
-      }
-      activeChatMessages
-          .sort((a, b) => (b['id'] as int).compareTo(a['id'] as int));
-      notifyListeners();
+          }),
+        ),
+        IconButton(
+          icon: const Icon(Icons.more_vert),
+          onPressed: () => ChatFloatingMenus.showChatOptionsMenu(
+            context: context,
+            tgService: tgService,
+            chatId: widget.chatId,
+            chatTitle: widget.chatTitle,
+            onSearchTap: () => setState(() => _isSearching = true),
+            onWallpaperTap: () => Navigator.push(context,
+                CupertinoPageRoute(builder: (_) => ChatSettingsScreen())),
+          ),
+        ),
+      ],
+    );
+  }
 
-      if (activeChatId != null &&
-          list.isNotEmpty &&
-          activeChatMessages.length < 40) {
-        final int oldestId = activeChatMessages.last['id'] as int;
-        if (oldestId > 0 && oldestId != _lastRequestedOldestMsgId) {
-          _lastRequestedOldestMsgId = oldestId;
-          _send({
-            '@type': 'getChatHistory',
-            'chat_id': activeChatId,
-            'from_message_id': oldestId,
-            'offset': 0,
-            'limit': 50,
-            'only_local': false,
-          });
-        }
-      }
-    } else if (type == 'updateNewMessage') {
-      final msg = u['message'] as Map<String, dynamic>;
-      final int cId = msg['chat_id'] as int;
-      if (cId == activeChatId) {
-        if (!activeChatMessages.any((x) => x['id'] == msg['id'])) {
-          activeChatMessages.insert(0, msg);
-          activeChatMessages
-              .sort((a, b) => (b['id'] as int).compareTo(a['id'] as int));
-          notifyListeners();
-        }
-      } else if (msg['is_outgoing'] != true) {
-        final chatObj = chats
-            .cast<Map<String, dynamic>?>()
-            .firstWhere((c) => c?['id'] == cId, orElse: () => null);
-        final title = chatObj?['title']?.toString() ?? 'Новое сообщение';
-        final avatar =
-            getFilePath(chatObj?['photo']?['small'] as Map<String, dynamic>?);
-        final c = msg['content'] as Map<String, dynamic>?;
-        final cType = c?['@type']?.toString() ?? '';
-        final text = cType == 'messageText'
-            ? (c?['text']?['text']?.toString() ?? 'Сообщение')
-            : (cType == 'messagePhoto'
-                ? 'Фотография'
-                : (cType == 'messageVoiceNote'
-                    ? 'Голосовое сообщение'
-                    : ((cType == 'messageVideoNote' || cType == 'messageVideo')
-                        ? 'Видеосообщение'
-                        : (cType == 'messageDocument'
-                            ? (c?['document']?['file_name']?.toString() ??
-                                'Файл')
-                            : (cType == 'messageAudio'
-                                ? (c?['audio']?['title']?.toString() ??
-                                    c?['audio']?['file_name']?.toString() ??
-                                    'Аудиозапись')
-                                : (cType == 'messageSticker'
-                                    ? '${c?['sticker']?['emoji'] ?? '😊'} Стикер'
-                                    : (cType == 'messageAnimation'
-                                        ? 'GIF-анимация'
-                                        : 'Вложение')))))));
-        NotificationService.showNewMessageNotification(
-          chatId: cId,
-          messageId: msg['id'] as int,
-          senderTitle: title,
-          messageText: text,
-          avatarPath: avatar,
-        );
-      }
-    } else if (type == 'updateMessageSendSucceeded') {
-      final idx =
-          activeChatMessages.indexWhere((m) => m['id'] == u['old_message_id']);
-      if (idx >= 0) {
-        activeChatMessages[idx] = u['message'] as Map<String, dynamic>;
-        notifyListeners();
-      }
-    } else if (type == 'updateMessageContent') {
-      if (u['chat_id'] == activeChatId) {
-        final idx =
-            activeChatMessages.indexWhere((m) => m['id'] == u['message_id']);
-        if (idx >= 0) {
-          activeChatMessages[idx]['content'] = u['new_content'];
-          activeChatMessages[idx]['edit_date'] =
-              DateTime.now().millisecondsSinceEpoch ~/ 1000;
-          notifyListeners();
-        }
-      }
-    } else if (type == 'updateMessageInteractionInfo') {
-      final int cId = u['chat_id'] ?? 0;
-      final int mId = u['message_id'] ?? 0;
-      if (cId == activeChatId) {
-        final idx = activeChatMessages.indexWhere((m) => m['id'] == mId);
-        if (idx >= 0) {
-          activeChatMessages[idx]['interaction_info'] = u['interaction_info'];
-          notifyListeners();
-        }
-      }
-      final reactions =
-          u['interaction_info']?['reactions']?['reactions'] as List<dynamic>? ??
-              [];
-      if (reactions.isNotEmpty) {
-        final lastR = reactions.last as Map<String, dynamic>;
-        if (lastR['is_chosen'] != true) {
-          final chatObj = chats
-              .cast<Map<String, dynamic>?>()
-              .firstWhere((c) => c?['id'] == cId, orElse: () => null);
-          final title = chatObj?['title']?.toString() ?? 'Пользователь';
-          final avatar =
-              getFilePath(chatObj?['photo']?['small'] as Map<String, dynamic>?);
-          final emoji = lastR['type']?['emoji']?.toString() ?? '❤️';
-          NotificationService.showReactionNotification(
-            chatId: cId,
-            messageId: mId,
-            reactorName: title,
-            emoji: emoji,
-            originalSnippet: '',
-            avatarPath: avatar,
+  void _openLinkedChat() {
+    final int? lid = tgService.getLinkedChatId(widget.chatId);
+    if (lid == null || lid <= 0) {
+      tgService.requestSupergroupFull(widget.chatId);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text(
+                'Загружаю чат обсуждения — нажмите ещё раз через пару секунд')),
+      );
+      return;
+    }
+    final chat = tgService.chats
+        .cast<Map<String, dynamic>?>()
+        .firstWhere((c) => c?['id'] == lid, orElse: () => null);
+    final avatar = tgService
+        .getFilePath(chat?['photo']?['small'] as Map<String, dynamic>?);
+    Navigator.push(
+      context,
+      CupertinoPageRoute(
+        builder: (_) => ChatScreen(
+            chatId: lid,
+            chatTitle: chat?['title']?.toString() ?? 'Обсуждение',
+            avatarPath: avatar),
+      ),
+    );
+  }
+
+  Widget _dayChip(String label, VolnaThemePreset theme) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: theme.isDark ? Colors.white12 : Colors.black26,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Text(label,
+          style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600)),
+    );
+  }
+
+  Widget _buildDaySeparatedRow(List<Map<String, dynamic>> items, int i) {
+    final theme = VolnaThemeManager.instance.current;
+    final int? cur = items[i]['date'] as int?;
+    final bool newDay =
+        i == items.length - 1 || !_isSameDay(cur, items[i + 1]['date'] as int?);
+    final row = _buildFeedRow(items, i);
+    if (!newDay) return row;
+    return Column(
+        children: [Center(child: _dayChip(_fmtDay(cur), theme)), row]);
+  }
+
+  Future<void> _sendDocument() async {
+    final res = await FilePicker.platform.pickFiles();
+    final f = res?.files.single;
+    if (f != null && f.path != null)
+      tgService.sendDocumentMessage(widget.chatId, f.path!, f.name);
+  }
+
+  Future<void> _sendMusic() async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.audio);
+    final f = res?.files.single;
+    if (f != null && f.path != null)
+      tgService.sendAudioMessage(widget.chatId, f.path!, f.name);
+  }
+
+  Future<void> _sendLocation() async {
+    try {
+      LocationPermission perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied)
+        perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text(
+                    'Дайте приложению доступ к местоположению в настройках')),
           );
         }
+        return;
       }
-    } else if (type == 'updateDeleteMessages') {
-      if (u['chat_id'] == activeChatId && u['is_permanent'] == true) {
-        activeChatMessages.removeWhere((m) =>
-            (u['message_ids'] as List<dynamic>? ?? []).contains(m['id']));
-        notifyListeners();
-      }
-    } else if (type == 'updateChatUserTyping') {
-      final int cId = u['chat_id'] ?? 0;
-      final sender = u['sender_id'] as Map<String, dynamic>?;
-      final int uid = ((sender?['user_id'] ?? 0) as int?) ?? 0;
-      typingUsers[cId] = uid;
-      _typingTimers[cId]?.cancel();
-      _typingTimers[cId] = Timer(const Duration(seconds: 5), () {
-        typingUsers.remove(cId);
-        notifyListeners();
-      });
-      notifyListeners();
-    } else if (type == 'sessions') {
-      activeSessions = (u['sessions'] as List<dynamic>? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-      inactiveSessionTtlDays = u['inactive_session_ttl_days'] ?? 365;
-      notifyListeners();
-    } else if (type == 'accountTtl') {
-      accountTtlDays = u['days'] ?? 548;
-      notifyListeners();
-    } else if (type == 'userPrivacySettingRules') {
-      final rules = u['rules'] as List<dynamic>? ?? [];
-      final firstType =
-          rules.isNotEmpty ? (rules.first['@type']?.toString() ?? '') : '';
-      final val = firstType == 'userPrivacySettingRuleAllowAll'
-          ? 'Все'
-          : (firstType == 'userPrivacySettingRuleAllowContacts'
-              ? 'Контакты'
-              : 'Никто');
-      if (_lastPrivacyKey != null) privacyRules[_lastPrivacyKey!] = val;
-      notifyListeners();
-    } else if (type == 'error') {
-      _loadingMoreChats = false;
-      final msg = u['message']?.toString() ?? '';
-      if (msg.contains('USER_IS_BLOCKED') && activeChatId != null) {
-        // Меня заблокировали: чат показывает баннер вместо поля ввода
-        blockedByPeerChatIds.add(activeChatId!);
-        notifyListeners();
-      } else if (authState != 'ready' && msg == 'Unauthorized') {
-        // Шум от запросов, ушедших до завершения входа, не показываем.
-      } else if (msg.contains("Can't lock file") && _lockRetries < 5) {
-        // База занята другим экземпляром ядра: закрываем текущего клиента
-        // и через паузу поднимаем ядро заново.
-        _lockRetries++;
-        _send({'@type': 'close'});
-        _clientId = null;
-        authState = 'loading';
-        notifyListeners();
-        await Future.delayed(const Duration(seconds: 2));
-        await init();
-      } else if (msg != 'Chat list is empty' && msg != 'Not Found') {
-        errorMessage = msg;
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<Map<String, dynamic>> createPrivateChat(int userId) {
-    _pendingChatCompleter = Completer<Map<String, dynamic>>();
-    _send({'@type': 'createPrivateChat', 'user_id': userId, 'force': false});
-    return _pendingChatCompleter!.future;
-  }
-
-  Future<Map<String, dynamic>?> openSavedMessages() async {
-    final int myId = currentUser?['id'] ?? 0;
-    return myId == 0 ? null : await createPrivateChat(myId);
-  }
-
-  void sendPhoneNumber(String phone) {
-    errorMessage = null;
-    notifyListeners();
-    _send({
-      '@type': 'setAuthenticationPhoneNumber',
-      'phone_number': phone.trim()
-    });
-  }
-
-  void sendEmailCode(String code) {
-    errorMessage = null;
-    notifyListeners();
-    _send({
-      '@type': 'checkAuthenticationEmailCode',
-      'code': {'@type': 'emailAddressAuthenticationCode', 'code': code.trim()},
-    });
-  }
-
-  void sendAuthCode(String code) {
-    errorMessage = null;
-    notifyListeners();
-    _send({'@type': 'checkAuthenticationCode', 'code': code.trim()});
-  }
-
-  void resendAuthCode() {
-    errorMessage = null;
-    notifyListeners();
-    _send({'@type': 'resendAuthenticationCode'});
-  }
-
-  void sendPassword(String pwd) {
-    errorMessage = null;
-    notifyListeners();
-    _send({'@type': 'checkAuthenticationPassword', 'password': pwd});
-  }
-
-  void resetToPhone() {
-    authState = 'wait_phone';
-    errorMessage = null;
-    notifyListeners();
-  }
-
-  void logOut() => _send({'@type': 'logOut'});
-
-  void loadChats({int limit = 100}) {
-    // loadChats требует авторизацию: без неё TDLib вернёт 401 "Unauthorized",
-    // который раньше висел красной строкой на экране входа.
-    if (authState != 'ready') return;
-    _loadingMoreChats = true;
-    _send({
-      '@type': 'loadChats',
-      'chat_list': {'@type': 'chatListMain'},
-      'limit': limit
-    });
-  }
-
-  void loadMeAndContacts() {
-    _loadPhotoQuality();
-    _loadFirstSeen();
-    currentUser = null;
-    _send({'@type': 'getMe'});
-    Future.delayed(const Duration(milliseconds: 250), () {
-      _send({'@type': 'getContacts'});
-      _send({
-        '@type': 'getInstalledStickerSets',
-        'sticker_type': {'@type': 'stickerTypeRegular'}
-      });
-      _send({
-        '@type': 'getInstalledStickerSets',
-        'sticker_type': {'@type': 'stickerTypeAnimated'}
-      });
-      _send({'@type': 'getSavedAnimations'});
-    });
-  }
-
-  void openChat(int chatId) {
-    activeChatId = chatId;
-    _lastRequestedOldestMsgId = -1;
-    activeChatMessages = [];
-
-    final chatObj = chats
-        .cast<Map<String, dynamic>?>()
-        .firstWhere((c) => c?['id'] == chatId, orElse: () => null);
-    final lastMsg = chatObj?['last_message'] as Map<String, dynamic>?;
-    if (lastMsg != null) {
-      activeChatMessages.add(lastMsg);
-    }
-
-    for (final item in _offlineQueue.where((x) => x['chat_id'] == chatId)) {
-      activeChatMessages.insert(0, {
-        'id': item['temp_id'],
-        'chat_id': chatId,
-        'is_outgoing': true,
-        'is_offline_pending': true,
-        'date': item['date'] ?? (DateTime.now().millisecondsSinceEpoch ~/ 1000),
-        'content': {
-          '@type': 'messageText',
-          'text': {'@type': 'formattedText', 'text': item['text']},
-        },
-      });
-    }
-    NotificationService.clearChatNotifications(chatId);
-    notifyListeners();
-
-    final chatType = chatObj?['type'] as Map<String, dynamic>?;
-    if (chatType?['@type'] == 'chatTypePrivate') {
-      final int uId = chatType?['user_id'] ?? 0;
-      if (uId > 0) _send({'@type': 'getUser', 'user_id': uId});
-    } else if (chatType?['@type'] == 'chatTypeSupergroup') {
-      final int sgId = chatType?['supergroup_id'] ?? 0;
-      if (sgId > 0) _send({'@type': 'getSupergroup', 'supergroup_id': sgId});
-    }
-
-    _send({'@type': 'openChat', 'chat_id': chatId});
-    _send({'@type': 'getChatPinnedMessage', 'chat_id': chatId});
-    _send({
-      '@type': 'getChatHistory',
-      'chat_id': chatId,
-      'from_message_id': 0,
-      'offset': 0,
-      'limit': 50,
-      'only_local': false
-    });
-  }
-
-  // История чата для превью (НЕ отмечает сообщения прочитанными)
-  Future<List<Map<String, dynamic>>> fetchHistoryPreview(
-      int chatId, int limit) {
-    final String extra =
-        'hist_${chatId}_${DateTime.now().millisecondsSinceEpoch}';
-    final Completer<List<Map<String, dynamic>>> c =
-        Completer<List<Map<String, dynamic>>>();
-    _historyWaiters[extra] = c;
-    _send({
-      '@type': 'getChatHistory',
-      'chat_id': chatId,
-      'from_message_id': 0,
-      'offset': 0,
-      'limit': limit,
-      'only_local': false,
-      '@extra': extra
-    });
-    return c.future;
-  }
-
-  void markChatAsRead(int chatId, int messageId) {
-    if (messageId > 0) {
-      _send({
-        '@type': 'viewMessages',
-        'chat_id': chatId,
-        'message_ids': [messageId],
-        'force_read': true
-      });
-    }
-  }
-
-  void closeChat() {
-    if (activeChatId != null) {
-      _send({'@type': 'closeChat', 'chat_id': activeChatId});
-      activeChatId = null;
-    }
-  }
-
-  Future<void> _saveOfflineQueue() async {
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final f = io.File('${dir.path}/volna_offline_queue.json');
-      await f.writeAsString(jsonEncode(_offlineQueue));
-    } catch (_) {}
-  }
-
-  Future<void> loadOfflineQueue() async {
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final f = io.File('${dir.path}/volna_offline_queue.json');
-      if (await f.exists()) {
-        final list = jsonDecode(await f.readAsString()) as List<dynamic>;
-        _offlineQueue.clear();
-        _offlineQueue
-            .addAll(list.map((e) => Map<String, dynamic>.from(e as Map)));
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _flushOfflineQueue() async {
-    if (_offlineQueue.isEmpty) return;
-    if (authState != 'ready') return;
-    final items = List<Map<String, dynamic>>.from(_offlineQueue);
-    _offlineQueue.clear();
-    await _saveOfflineQueue();
-    for (final item in items) {
-      final int cId = item['chat_id'] as int;
-      final int tempId = item['temp_id'] as int;
-      final String text = item['text']?.toString() ?? '';
-      if (cId == activeChatId) {
-        activeChatMessages.removeWhere((m) => m['id'] == tempId);
-      }
-      sendTextMessage(cId, text);
-    }
-    notifyListeners();
-  }
-
-  void sendTextMessage(int chatId, String text) {
-    if (text.trim().isEmpty) return;
-    if (connectionStatus != 'ready') {
-      final int tempId = -DateTime.now().millisecondsSinceEpoch;
-      final int nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final offlineMsg = {
-        'id': tempId,
-        'chat_id': chatId,
-        'is_outgoing': true,
-        'is_offline_pending': true,
-        'date': nowSec,
-        'content': {
-          '@type': 'messageText',
-          'text': {'@type': 'formattedText', 'text': text.trim()},
-        },
-      };
-      _offlineQueue.add({
-        'temp_id': tempId,
-        'chat_id': chatId,
-        'text': text.trim(),
-        'date': nowSec
-      });
-      _saveOfflineQueue();
-      if (chatId == activeChatId) {
-        activeChatMessages.insert(0, offlineMsg);
-        notifyListeners();
-      }
-      return;
-    }
-    _send({
-      '@type': 'sendMessage',
-      'chat_id': chatId,
-      'input_message_content': {
-        '@type': 'inputMessageText',
-        'text': {'@type': 'formattedText', 'text': text.trim()}
-      },
-    });
-  }
-
-  void sendReplyMessage(int chatId, String text, int replyId) {
-    if (text.trim().isEmpty) return;
-    _send({
-      '@type': 'sendMessage',
-      'chat_id': chatId,
-      'reply_to': {
-        '@type': 'inputMessageReplyToMessage',
-        'message_id': replyId
-      },
-      'input_message_content': {
-        '@type': 'inputMessageText',
-        'text': {'@type': 'formattedText', 'text': text.trim()}
-      },
-    });
-  }
-
-  void editTextMessage(int chatId, int msgId, String text) {
-    if (text.trim().isEmpty) return;
-    _send({
-      '@type': 'editMessageText',
-      'chat_id': chatId,
-      'message_id': msgId,
-      'input_message_content': {
-        '@type': 'inputMessageText',
-        'text': {'@type': 'formattedText', 'text': text.trim()}
-      },
-    });
-  }
-
-  void deleteMessages(int chatId, List<int> ids, {bool revoke = true}) {
-    _send({
-      '@type': 'deleteMessages',
-      'chat_id': chatId,
-      'message_ids': ids,
-      'revoke': revoke
-    });
-    activeChatMessages.removeWhere((m) => ids.contains(m['id']));
-    notifyListeners();
-  }
-
-  void pinMessage(int chatId, int msgId) {
-    _send({
-      '@type': 'pinChatMessage',
-      'chat_id': chatId,
-      'message_id': msgId,
-      'disable_notification': false,
-      'only_for_self': false
-    });
-    final idx = activeChatMessages.indexWhere((m) => m['id'] == msgId);
-    if (idx >= 0) {
-      pinnedMessages[chatId] = activeChatMessages[idx];
-      notifyListeners();
-    }
-  }
-
-  void unpinMessage(int chatId, int msgId) {
-    _send(
-        {'@type': 'unpinChatMessage', 'chat_id': chatId, 'message_id': msgId});
-    pinnedMessages[chatId] = null;
-    notifyListeners();
-  }
-
-  void forwardMessages(int toChatId, int fromChatId, List<int> ids) => _send({
-        '@type': 'forwardMessages',
-        'chat_id': toChatId,
-        'from_chat_id': fromChatId,
-        'message_ids': ids,
-        'send_copy': false,
-        'remove_caption': false
-      });
-
-  List<dynamic> getReactionsForMessage(Map<String, dynamic> msg) {
-    final key = '${msg['chat_id'] ?? 0}_${msg['id'] ?? 0}';
-    final srv =
-        msg['interaction_info']?['reactions']?['reactions'] as List<dynamic>?;
-    if (srv != null && srv.isNotEmpty) {
-      persistentReactions[key] =
-          srv.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      return srv;
-    }
-    return persistentReactions[key] ?? [];
-  }
-
-  void toggleReaction(int chatId, int messageId, String emoji, bool isChosen) {
-    final key = '${chatId}_$messageId';
-    final msgIdx = activeChatMessages.indexWhere((m) => m['id'] == messageId);
-    final list = msgIdx >= 0
-        ? getReactionsForMessage(activeChatMessages[msgIdx])
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .toList()
-        : List<Map<String, dynamic>>.from(persistentReactions[key] ?? []);
-    final rIdx = list.indexWhere((r) => r['type']?['emoji'] == emoji);
-    if (isChosen) {
-      if (rIdx >= 0) {
-        final cnt = (list[rIdx]['total_count'] ?? 1) - 1;
-        if (cnt <= 0) {
-          list.removeAt(rIdx);
-        } else {
-          list[rIdx]['total_count'] = cnt;
-          list[rIdx]['is_chosen'] = false;
-        }
-      }
-    } else {
-      if (rIdx >= 0) {
-        list[rIdx]['total_count'] = (list[rIdx]['total_count'] ?? 1) + 1;
-        list[rIdx]['is_chosen'] = true;
-      } else {
-        list.add({
-          '@type': 'messageReaction',
-          'type': {'@type': 'reactionTypeEmoji', 'emoji': emoji},
-          'total_count': 1,
-          'is_chosen': true,
-        });
-      }
-    }
-    persistentReactions[key] = list;
-    if (msgIdx >= 0) {
-      activeChatMessages[msgIdx]['interaction_info'] = {
-        '@type': 'messageInteractionInfo',
-        'reactions': {'@type': 'messageReactions', 'reactions': list},
-      };
-    }
-    notifyListeners();
-    _send({
-      '@type': isChosen ? 'removeMessageReaction' : 'addMessageReaction',
-      'chat_id': chatId,
-      'message_id': messageId,
-      'reaction_type': {'@type': 'reactionTypeEmoji', 'emoji': emoji},
-      if (!isChosen) 'is_big': false,
-      if (!isChosen) 'update_recent_reactions': true,
-    });
-  }
-
-  void clearChatHistory(int chatId, {bool revoke = false}) {
-    _send({
-      '@type': 'deleteChatHistory',
-      'chat_id': chatId,
-      'remove_from_chat_list': false,
-      'revoke': revoke
-    });
-    if (activeChatId == chatId) {
-      activeChatMessages.clear();
-      notifyListeners();
-    }
-  }
-
-  void deleteChat(int chatId) {
-    _send({
-      '@type': 'deleteChatHistory',
-      'chat_id': chatId,
-      'remove_from_chat_list': true,
-      'revoke': false
-    });
-    chats.removeWhere((c) => c['id'] == chatId);
-    notifyListeners();
-  }
-
-  void setChatAutoDelete(int chatId, int ttl) => _send({
-        '@type': 'setChatMessageAutoDeleteTime',
-        'chat_id': chatId,
-        'message_auto_delete_time': ttl
-      });
-
-  void toggleChatMute(int chatId, bool mute) => _send({
-        '@type': 'setChatNotificationSettings',
-        'chat_id': chatId,
-        'notification_settings': {
-          '@type': 'chatNotificationSettings',
-          'use_default_mute_for': false,
-          'mute_for': mute ? 2147483647 : 0,
-        },
-      });
-
-  void requestChatMembers(int chatId) {
-    if (membersCache.containsKey(chatId)) return;
-    _send({
-      '@type': 'searchChatMembers',
-      'chat_id': chatId,
-      'filter': {'@type': 'chatMembersFilterMembers'},
-      'limit': 200,
-      '@extra': 'members_$chatId',
-    });
-  }
-
-  void requestChatAdmins(int chatId) {
-    if (adminsCache.containsKey(chatId)) return;
-    _send({
-      '@type': 'searchChatMembers',
-      'chat_id': chatId,
-      'filter': {'@type': 'chatMembersFilterAdministrators'},
-      'limit': 50,
-      '@extra': 'admins_$chatId',
-    });
-  }
-
-  void requestChatDocuments(int chatId) {
-    if (chatDocFiles.containsKey(chatId)) return;
-    _send({
-      '@type': 'searchChatMessages',
-      'chat_id': chatId,
-      'query': '',
-      'filter': {'@type': 'searchMessagesFilterDocument'},
-      'limit': 100,
-      '@extra': 'docs_$chatId',
-    });
-  }
-
-  void requestChatMedia(int chatId) {
-    if (chatMediaFiles.containsKey(chatId)) return;
-    _send({
-      '@type': 'searchChatMessages',
-      'chat_id': chatId,
-      'query': '',
-      'filter': {'@type': 'searchMessagesFilterPhotoAndVideo'},
-      'limit': 100,
-      '@extra': 'media_$chatId',
-    });
-  }
-
-  void requestSupergroupFull(int chatId) {
-    final chat = chats
-        .cast<Map<String, dynamic>?>()
-        .firstWhere((c) => c?['id'] == chatId, orElse: () => null);
-    final int sgId = (chat?['type']?['supergroup_id'] ?? 0) as int;
-    if (sgId <= 0 || supergroupFullCache.containsKey(sgId)) return;
-    _send({
-      '@type': 'getSupergroupFullInfo',
-      'supergroup_id': sgId,
-      '@extra': 'sgfull_$chatId'
-    });
-  }
-
-  void requestUserFullInfo(int userId) {
-    if (userId <= 0 || userFullCache.containsKey(userId)) return;
-    _send({
-      '@type': 'getUserFullInfo',
-      'user_id': userId,
-      '@extra': 'userfull_$userId'
-    });
-  }
-
-  /// Возвращает chat_id связанного чата обсуждения (для каналов) или null.
-  int? getLinkedChatId(int chatId) {
-    final chat = chats
-        .cast<Map<String, dynamic>?>()
-        .firstWhere((c) => c?['id'] == chatId, orElse: () => null);
-    final int sgId = (chat?['type']?['supergroup_id'] ?? 0) as int;
-    final int? linked = supergroupFullCache[sgId]?['linked_chat_id'] as int?;
-    if (linked == null || linked == 0) return null;
-    for (final c in chats) {
-      if ((c['type']?['supergroup_id'] ?? -1) == linked) return c['id'] as int;
-    }
-    return -1000000000000 - linked;
-  }
-
-  void setChatTitle(int chatId, String title) {
-    if (title.trim().isEmpty) return;
-    _send({'@type': 'setChatTitle', 'chat_id': chatId, 'title': title.trim()});
-  }
-
-  void setChatDescription(int chatId, String description) => _send({
-        '@type': 'setChatDescription',
-        'chat_id': chatId,
-        'description': description.trim(),
-      });
-
-  void updateName(String firstName, String lastName) => _send({
-        '@type': 'setName',
-        'first_name': firstName.trim(),
-        'last_name': lastName.trim(),
-      });
-
-  void setBirthdate(int day, int month, int year) => _send({
-        '@type': 'setBirthdate',
-        'birthdate': {
-          '@type': 'birthdate',
-          'day': day,
-          'month': month,
-          'year': year
-        },
-      });
-
-  void setPersonalChannel(int chatId) => _send({
-        '@type': 'setPersonalChat',
-        'chat_id': chatId,
-      });
-
-  void updateBio(String bio) => _send({'@type': 'setBio', 'bio': bio.trim()});
-  void updateUsername(String u) =>
-      _send({'@type': 'setUsername', 'username': u.replaceAll('@', '').trim()});
-  void setProfilePhoto(String path) => _send({
-        '@type': 'setProfilePhoto',
-        'photo': {
-          '@type': 'inputChatPhotoStatic',
-          'photo': {'@type': 'inputFileLocal', 'path': path}
-        },
-      });
-
-  /// Живая аватарка: короткое видео (до 10 секунд).
-  void setProfilePhotoAnimated(String path) => _send({
-        '@type': 'setProfilePhoto',
-        'photo': {
-          '@type': 'inputChatPhotoAnimation',
-          'video': {'@type': 'inputFileLocal', 'path': path},
-          'main_frame_timestamp': 0.0,
-        },
-      });
-
-  void loadActiveSessions() => _send({'@type': 'getActiveSessions'});
-
-  void terminateSession(int sessionId) {
-    _send({'@type': 'terminateSession', 'session_id': sessionId});
-    activeSessions.removeWhere((s) => s['id'] == sessionId);
-    notifyListeners();
-  }
-
-  void terminateAllOtherSessions() {
-    _send({'@type': 'terminateAllOtherSessions'});
-    activeSessions.removeWhere((s) => s['is_current'] != true);
-    notifyListeners();
-  }
-
-  void setInactiveSessionTtl(int days) {
-    inactiveSessionTtlDays = days;
-    _send(
-        {'@type': 'setInactiveSessionTtl', 'inactive_session_ttl_days': days});
-    notifyListeners();
-  }
-
-  void loadPrivacySettings() {
-    _send({'@type': 'getAccountTtl'});
-    for (final k in [
-      'userPrivacySettingShowPhoneNumber',
-      'userPrivacySettingShowStatus',
-      'userPrivacySettingShowProfilePhoto',
-      'userPrivacySettingShowLinkInForwardedMessages',
-      'userPrivacySettingAllowCalls',
-      'userPrivacySettingAllowChatInvites',
-      'userPrivacySettingShowBirthdate',
-      'userPrivacySettingShowBio',
-    ]) {
-      _lastPrivacyKey = k;
-      _send({
-        '@type': 'getUserPrivacySettingRules',
-        'setting': {'@type': k}
-      });
-    }
-  }
-
-  void setPrivacyRule(String settingType, String mode) {
-    privacyRules[settingType] = mode;
-    final ruleType = mode == 'Все'
-        ? 'userPrivacySettingRuleAllowAll'
-        : (mode == 'Контакты'
-            ? 'userPrivacySettingRuleAllowContacts'
-            : 'userPrivacySettingRuleRestrictAll');
-    _send({
-      '@type': 'setUserPrivacySettingRules',
-      'setting': {'@type': settingType},
-      'rules': {
-        '@type': 'userPrivacySettingRules',
-        'rules': [
-          {'@type': ruleType}
-        ],
-      },
-    });
-    notifyListeners();
-  }
-
-  void setAccountTtl(int days) {
-    accountTtlDays = days;
-    _send({
-      '@type': 'setAccountTtl',
-      'ttl': {'@type': 'accountTtl', 'days': days}
-    });
-    notifyListeners();
-  }
-
-  void createNewChatFolder(String title, List<int> includedChatIds,
-      {bool contacts = false,
-      bool groups = false,
-      bool channels = false,
-      bool bots = false}) {
-    _send({
-      '@type': 'createChatFolder',
-      'folder': {
-        '@type': 'chatFolder',
-        'title': title.trim(),
-        'included_chat_ids': includedChatIds,
-        'excluded_chat_ids': <int>[],
-        'pinned_chat_ids': <int>[],
-        'exclude_muted': false,
-        'exclude_read': false,
-        'exclude_archived': false,
-        'include_contacts': contacts,
-        'include_non_contacts': false,
-        'include_bots': bots,
-        'include_groups': groups,
-        'include_channels': channels,
-      },
-    });
-  }
-
-  void deleteChatFolderById(int folderId) {
-    _send({
-      '@type': 'deleteChatFolder',
-      'chat_folder_id': folderId,
-      'leave_chat_ids': <int>[]
-    });
-    chatFolders.removeWhere((f) => f['id'] == folderId);
-    if (selectedFolderId == folderId) selectedFolderId = 0;
-    notifyListeners();
-  }
-
-  void reorderFolders(List<int> folderIds) {
-    _send({
-      '@type': 'reorderChatFolders',
-      'chat_folder_ids': folderIds,
-      'main_chat_list_position': 0
-    });
-  }
-
-  void sendPhotoMessage(int chatId, String path, String cap) => _send({
-        '@type': 'sendMessage',
-        'chat_id': chatId,
-        'input_message_content': {
-          '@type': 'inputMessagePhoto',
-          'photo': {'@type': 'inputFileLocal', 'path': path},
-          'caption': {'@type': 'formattedText', 'text': cap},
-        },
-      });
-
-  // Загружаем установленные наборы стикеров (обычные и анимированные) и сохранённые GIF
-  void loadStickerSets() {
-    // Надёжная схема для любой версии TDLib: сначала список id наборов
-    // (getInstalledStickerSets -> stickerSetIds), затем каждый набор
-    // целиком через getStickerSet. GIF берутся из getSavedAnimations.
-    _send({
-      '@type': 'getInstalledStickerSets',
-      'sticker_type': {'@type': 'stickerTypeRegular'}
-    });
-    _send({
-      '@type': 'getInstalledStickerSets',
-      'sticker_type': {'@type': 'stickerTypeAnimated'}
-    });
-    _send({'@type': 'getSavedAnimations'});
-  }
-
-  // Добираем наборы, у которых ещё нет стикеров (не больше 40 за раз)
-  void _loadMissingStickerSets() {
-    int requested = 0;
-    for (final st in stickerSets) {
-      if (st['stickers'] != null) continue;
-      final int sid = _int64Of(st['id']);
-      if (sid <= 0) continue;
-      if (requested >= 40) break;
-      _send({'@type': 'getStickerSet', 'set_id': sid});
-      requested++;
-    }
-  }
-
-  /// Безопасное чтение int64/int53: TDLib присылает такие числа строками.
-  int _int64Of(dynamic v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    return int.tryParse(v?.toString() ?? '') ?? 0;
-  }
-
-  // ===== Сохранить в Избранное (Saved Messages) =====
-  void saveToSavedMessages(int fromChatId, int messageId) {
-    final int meId = (currentUser?['id'] ?? 0) as int;
-    if (selfChatId != null && selfChatId! > 0) {
-      forwardMessages(selfChatId!, fromChatId, [messageId]);
-      return;
-    }
-    if (meId > 0) {
-      _pendingSaved = {'from': fromChatId, 'mid': messageId};
-      _send({
-        '@type': 'createPrivateChat',
-        'user_id': meId,
-        'force': true,
-        '@extra': 'selfchat'
-      });
-      return;
-    }
-    _send({'@type': 'getMe'});
-  }
-
-  // ===== Серверный поиск по всему чату =====
-  void searchChatMessages(int chatId, String query) {
-    if (query.trim().isEmpty) return;
-    _send({
-      '@type': 'searchChatMessages',
-      'chat_id': chatId,
-      'query': query,
-      'limit': 40,
-      '@extra': 'srch'
-    });
-  }
-
-  void clearSearchResults() {
-    if (searchResults.isEmpty) return;
-    searchResults = [];
-    notifyListeners();
-  }
-
-  // ===== Чаты: закрепление, звук, архив =====
-  void toggleChatPinned(int chatId, bool pinned) {
-    if (pinned) {
-      pinnedChatIds.add(chatId);
-    } else {
-      pinnedChatIds.remove(chatId);
-    }
-    _send({
-      '@type': 'toggleChatIsPinned',
-      'chat_id': chatId,
-      'is_pinned': pinned,
-      'chat_list': {'@type': 'chatListMain'}
-    });
-    notifyListeners();
-  }
-
-  void setChatMuted(int chatId, bool muted) => _send({
-        '@type': 'setChatNotificationSettings',
-        'chat_id': chatId,
-        'notification_settings': {
-          '@type': 'chatNotificationSettings',
-          'use_default_mute_for': false,
-          'mute_for': muted ? -1 : 0,
-          'use_default_sound': true,
-          'use_default_show_preview': true,
-          'use_default_disable_pinned_message_notifications': true,
-          'use_default_disable_mention_notifications': true,
-        },
-      });
-
-  // ===== Блокировка пользователя (чёрный список) =====
-  void setMessageSenderBlocked(int userId, bool blocked) {
-    _send({
-      '@type': 'setMessageSenderBlockList',
-      'message_sender': {'@type': 'messageSenderUser', 'user_id': userId},
-      'block_list': blocked ? {'@type': 'blockListMain'} : null,
-    });
-  }
-
-  // ===== Контакты: редактировать / удалить =====
-  void editContact(
-      String firstName, String lastName, String phone, int userId) {
-    _send({
-      '@type': 'addContact',
-      'contact': {
-        '@type': 'contact',
-        'phone_number': phone.startsWith('+') ? phone : '+$phone',
-        'first_name': firstName,
-        'last_name': lastName,
-        'vcard': '',
-        'user_id': userId
-      },
-      'share_phone_number': false
-    });
-  }
-
-  void removeContact(int userId) {
-    _send({
-      '@type': 'removeContacts',
-      'user_ids': [userId]
-    });
-  }
-
-  // ===== Фото профиля пользователя =====
-  void requestUserProfilePhotos(int userId) {
-    if (userId <= 0) return;
-    if (profilePhotosCache.containsKey(userId)) {
-      notifyListeners();
-      return;
-    }
-    _send({
-      '@type': 'getUserProfilePhotos',
-      'user_id': userId,
-      'offset': 0,
-      'limit': 30,
-      '@extra': 'pphot_$userId'
-    });
-  }
-
-  // ===== Альбом фотографий (группировка в одном сообщении) =====
-  void sendPhotoAlbum(int chatId, List<String> paths, String caption) {
-    if (paths.isEmpty) return;
-    if (paths.length == 1) {
-      sendPhotoMessage(chatId, paths.first, caption);
-      return;
-    }
-    _send({
-      '@type': 'sendMessageAlbum',
-      'chat_id': chatId,
-      'message_thread_id': 0,
-      'input_message_contents': [
-        for (final p in paths)
-          {
-            '@type': 'inputMessagePhoto',
-            'photo': {'@type': 'inputFileLocal', 'path': p},
-            'caption': {
-              '@type': 'formattedText',
-              'text': p == paths.first ? caption : ''
-            },
-          }
-      ]
-    });
-  }
-
-  void setChatArchived(int chatId, bool archived) {
-    if (archived) {
-      archivedChatIds.add(chatId);
-    } else {
-      archivedChatIds.remove(chatId);
-    }
-    _send(archived
-        ? {
-            '@type': 'addChatToList',
-            'chat_id': chatId,
-            'chat_list': {'@type': 'chatListArchive'}
-          }
-        : {
-            '@type': 'removeChatFromList',
-            'chat_id': chatId,
-            'chat_list': {'@type': 'chatListArchive'}
-          });
-    notifyListeners();
-  }
-
-  // ===== Создание групп и каналов =====
-  void createNewGroup(List<int> userIds, String title) => _send(
-      {'@type': 'createNewBasicGroup', 'user_ids': userIds, 'title': title});
-
-  void createNewChannel(String title, {bool isChannel = true}) => _send({
-        '@type': 'createNewSupergroup',
-        'title': title,
-        'is_channel': isChannel,
-        'is_megagroup': !isChannel,
-        'for_import': false
-      });
-
-  // ===== Редактирование подписи фото =====
-  void editMessageCaption(int chatId, int msgId, String caption) => _send({
-        '@type': 'editMessageCaption',
-        'chat_id': chatId,
-        'message_id': msgId,
-        'caption': {'@type': 'formattedText', 'text': caption},
-      });
-
-  // ===== Докачка истории при скролле =====
-  void loadOlderMessages() {
-    final chatId = activeChatId;
-    if (chatId == null || activeChatMessages.isEmpty) return;
-    final int oldestId = activeChatMessages.last['id'] as int;
-    if (oldestId <= 0 || oldestId == _lastRequestedOldestMsgId) return;
-    _lastRequestedOldestMsgId = oldestId;
-    _send({
-      '@type': 'getChatHistory',
-      'chat_id': chatId,
-      'from_message_id': oldestId,
-      'offset': 0,
-      'limit': 50,
-      'only_local': false
-    });
-  }
-
-  void sendStickerMessage(int chatId, String remoteId) => _send({
-        '@type': 'sendMessage',
-        'chat_id': chatId,
-        'input_message_content': {
-          '@type': 'inputMessageSticker',
-          'sticker': {'@type': 'inputFileRemote', 'id': remoteId},
-          'width': 512,
-          'height': 512,
-        },
-      });
-
-  void sendAnimationMessage(int chatId, String remoteId) => _send({
-        '@type': 'sendMessage',
-        'chat_id': chatId,
-        'input_message_content': {
-          '@type': 'inputMessageAnimation',
-          'animation': {'@type': 'inputFileRemote', 'id': remoteId},
-        },
-      });
-
-  void sendVoiceMessage(int chatId, String path, int dur, {int? replyToId}) =>
-      _send({
-        '@type': 'sendMessage',
-        'chat_id': chatId,
-        if (replyToId != null)
-          'reply_to': {
-            '@type': 'inputMessageReplyToMessage',
-            'message_id': replyToId
-          },
-        'input_message_content': {
-          '@type': 'inputMessageVoiceNote',
-          'voice_note': {'@type': 'inputFileLocal', 'path': path},
-          'duration': dur > 0 ? dur : 1,
-        },
-      });
-
-  void sendVideoNoteMessage(int chatId, String path, int dur,
-          {int? replyToId}) =>
-      _send({
-        '@type': 'sendMessage',
-        'chat_id': chatId,
-        if (replyToId != null)
-          'reply_to': {
-            '@type': 'inputMessageReplyToMessage',
-            'message_id': replyToId
-          },
-        'input_message_content': {
-          '@type': 'inputMessageVideo',
-          'video': {'@type': 'inputFileLocal', 'path': path},
-          'duration': dur > 0 ? dur : 3,
-          'width': 480,
-          'height': 480,
-          'supports_streaming': true,
-        },
-      });
-  void sendDocumentMessage(int chatId, String path, String fileName) => _send({
-        '@type': 'sendMessage',
-        'chat_id': chatId,
-        'input_message_content': {
-          '@type': 'inputMessageDocument',
-          'document': {'@type': 'inputFileLocal', 'path': path},
-          'caption': {'@type': 'formattedText', 'text': ''},
-        },
-      });
-
-  void sendAudioMessage(int chatId, String path, String title) => _send({
-        '@type': 'sendMessage',
-        'chat_id': chatId,
-        'input_message_content': {
-          '@type': 'inputMessageAudio',
-          'audio': {'@type': 'inputFileLocal', 'path': path},
-          'caption': {'@type': 'formattedText', 'text': ''},
-        },
-      });
-
-  void sendLocationMessage(int chatId, double latitude, double longitude) =>
-      _send({
-        '@type': 'sendMessage',
-        'chat_id': chatId,
-        'input_message_content': {
-          '@type': 'inputMessageLocation',
-          'location': {
-            '@type': 'location',
-            'latitude': latitude,
-            'longitude': longitude
-          },
-        },
-      });
-
-  void sendContactMessage(
-          int chatId, String phone, String firstName, String lastName) =>
-      _send({
-        '@type': 'sendMessage',
-        'chat_id': chatId,
-        'input_message_content': {
-          '@type': 'inputMessageContact',
-          'contact': {
-            '@type': 'contact',
-            'phone_number': phone,
-            'first_name': firstName,
-            'last_name': lastName,
-          },
-        },
-      });
-
-  void sendPollMessage(int chatId, String question, List<String> options) {
-    if (question.trim().isEmpty || options.isEmpty) return;
-    _send({
-      '@type': 'sendMessage',
-      'chat_id': chatId,
-      'input_message_content': {
-        '@type': 'inputMessagePoll',
-        'question': {'@type': 'formattedText', 'text': question.trim()},
-        'options': [
-          for (final o in options)
-            if (o.trim().isNotEmpty)
-              {
-                '@type': 'pollOption',
-                'text': {'@type': 'formattedText', 'text': o.trim()}
-              }
-        ],
-        'type': {'@type': 'pollTypeRegular'},
-        'is_anonymous': true,
-      },
-    });
-  }
-
-  // ===== Качество отправки фото =====
-  // 0 = исходное; 2560 / 1600 / 1280 = максимальная сторона в пикселях
-  int photoSendMaxSide = 2560;
-
-  Future<void> setPhotoSendMaxSide(int v) async {
-    photoSendMaxSide = v;
-    notifyListeners();
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final f = io.File('${dir.path}/volna_send_quality.json');
-      await f.writeAsString(jsonEncode({'max_side': v}));
-    } catch (_) {}
-  }
-
-  Future<void> _loadPhotoQuality() async {
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final f = io.File('${dir.path}/volna_send_quality.json');
-      if (await f.exists()) {
-        final d = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        photoSendMaxSide = (d['max_side'] as num?)?.toInt() ?? 2560;
-      }
-    } catch (_) {}
-  }
-
-  /// Сжимает фото перед отправкой по настройке качества.
-  /// Возвращает путь к сжатому файлу или исходный путь при ошибке.
-  Future<String> preparePhotoForSend(String path) async {
-    final maxSide = photoSendMaxSide;
-    if (maxSide <= 0) return path;
-    try {
-      final dir = await getTemporaryDirectory();
-      final out =
-          '${dir.path}/volna_send_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final ok = await FlutterImageCompress.compressAndGetFile(path, out,
-          quality: 88,
-          minWidth: maxSide,
-          minHeight: maxSide,
-          keepExif: true,
-          format: CompressFormat.jpeg);
-      return ok?.path ?? path;
+      final pos = await Geolocator.getCurrentPosition();
+      tgService.sendLocationMessage(widget.chatId, pos.latitude, pos.longitude);
     } catch (_) {
-      return path;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Не удалось определить геопозицию — включите GPS')),
+        );
+      }
     }
   }
 
-  // ===== Черновики сообщений (через TDLib — синхронизируются между устройствами) =====
-  final Map<int, String> drafts = {};
-
-  void saveDraft(int chatId, String text) {
-    if (chatId == 0) return;
-    drafts[chatId] = text;
-    _send({
-      '@type': 'setChatDraftMessage',
-      'chat_id': chatId,
-      'message_thread_id': 0,
-      'draft': text.trim().isEmpty
-          ? null
-          : {
-              '@type': 'inputMessageText',
-              'text': {'@type': 'formattedText', 'text': text},
+  void _sendContactDialog() {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: theme.surfaceBg,
+        title: const Text('Отправить контакт'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(hintText: 'Имя')),
+            TextField(
+              controller: phoneCtrl,
+              decoration: const InputDecoration(hintText: 'Телефон: +7999...'),
+              keyboardType: TextInputType.phone,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          TextButton(
+            onPressed: () {
+              if (phoneCtrl.text.trim().isEmpty || nameCtrl.text.trim().isEmpty)
+                return;
+              final parts = nameCtrl.text.trim().split(' ');
+              Navigator.pop(ctx);
+              tgService.sendContactMessage(widget.chatId, phoneCtrl.text.trim(),
+                  parts.first, parts.length > 1 ? parts.skip(1).join(' ') : '');
             },
-    });
+            child: const Text('Отправить'),
+          ),
+        ],
+      ),
+    );
   }
 
-  String draftText(int chatId) {
-    final v = drafts[chatId];
-    return v is String ? v : '';
+  void _createPollDialog() {
+    final qCtrl = TextEditingController();
+    final oCtrl = TextEditingController();
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: theme.surfaceBg,
+        title: const Text('Новый опрос'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: qCtrl,
+                decoration: const InputDecoration(hintText: 'Вопрос')),
+            const SizedBox(height: 10),
+            TextField(
+                controller: oCtrl,
+                decoration:
+                    const InputDecoration(hintText: 'Варианты через запятую')),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          TextButton(
+            onPressed: () {
+              final opts = oCtrl.text
+                  .split(',')
+                  .map((e) => e.trim())
+                  .where((e) => e.isNotEmpty)
+                  .toList();
+              if (qCtrl.text.trim().isEmpty || opts.length < 2) return;
+              Navigator.pop(ctx);
+              tgService.sendPollMessage(widget.chatId, qCtrl.text, opts);
+            },
+            child: const Text('Отправить'),
+          ),
+        ],
+      ),
+    );
   }
 
-  // ===== Таймер автоудаления сообщений чата =====
-  void setAutoDeleteTime(int chatId, int seconds) {
-    _send({
-      '@type': 'setChatMessageAutoDeleteTime',
-      'chat_id': chatId,
-      'message_auto_delete_time': seconds,
-    });
+  void _sendLinkDialog() {
+    final ctrl = TextEditingController();
+    final theme = VolnaThemeManager.instance.current;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: theme.surfaceBg,
+        title: const Text('Отправить статью или ссылку'),
+        content: TextField(
+            controller: ctrl,
+            decoration: const InputDecoration(hintText: 'https://...')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          TextButton(
+            onPressed: () {
+              if (ctrl.text.trim().isEmpty) return;
+              Navigator.pop(ctx);
+              tgService.sendTextMessage(widget.chatId, ctrl.text.trim());
+            },
+            child: const Text('Отправить'),
+          ),
+        ],
+      ),
+    );
   }
 
-  int autoDeleteTimeOf(int chatId) {
-    final chat = chats
+  // TDLib отдаёт media_album_id (int53) в JSON иногда строкой:
+  // не использовать "as int", иначе ErrorWidget 'String is not a subtype of int'.
+  int _albumIdOf(Map<String, dynamic> m) {
+    final v = m['media_album_id'];
+    if (v is int) return v;
+    return int.tryParse('${v ?? ''}') ?? 0;
+  }
+
+  Widget _buildAlbum(List<Map<String, dynamic>> group) {
+    final theme = VolnaThemeManager.instance.current;
+    final bool me = group.first['is_outgoing'] == true;
+    final double maxW = MediaQuery.of(context).size.width * 0.7;
+    final cols = <List<Map<String, dynamic>>>[];
+    for (int i = 0; i < group.length; i += 2) {
+      cols.add(group.sublist(i, (i + 2 > group.length) ? group.length : i + 2));
+    }
+    final cap = _extractCaptionOrText(group.first).trim();
+    return Align(
+      alignment: me ? Alignment.centerRight : Alignment.centerLeft,
+      child: GestureDetector(
+        onLongPress: () => MessageActionsOverlay.show(
+          context: context,
+          tgService: tgService,
+          chatId: widget.chatId,
+          chatTitle: widget.chatTitle,
+          message: group.last,
+          isRead: false,
+          onReply: () => setState(() => _replyingMessage = group.last),
+          onEdit: () {},
+        ),
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
+          width: maxW,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            gradient:
+                me ? LinearGradient(colors: theme.myBubbleGradient) : null,
+            color: me ? null : theme.peerBubbleGradient.first,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            children: [
+              for (final row in cols)
+                Row(
+                  children: [
+                    for (int j = 0; j < row.length; j++)
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: GestureDetector(
+                            onTap: () {
+                              final sizes = (row[j]['content']?['photo']
+                                      ?['sizes'] as List<dynamic>? ??
+                                  []);
+                              final path = sizes.isNotEmpty
+                                  ? tgService.getFilePath(sizes.last['photo']
+                                      as Map<String, dynamic>?)
+                                  : null;
+                              if (path != null) {
+                                Navigator.push(
+                                    context,
+                                    CupertinoPageRoute(
+                                        builder: (_) => FullScreenImageViewer(
+                                            imagePath: path)));
+                              }
+                            },
+                            child: AspectRatio(
+                              aspectRatio: 1,
+                              child: Builder(builder: (_) {
+                                final sizes = (row[j]['content']?['photo']
+                                        ?['sizes'] as List<dynamic>? ??
+                                    []);
+                                final path = sizes.isNotEmpty
+                                    ? tgService.getFilePath(sizes.last['photo']
+                                        as Map<String, dynamic>?)
+                                    : null;
+                                return path != null
+                                    ? Image.file(File(path), fit: BoxFit.cover)
+                                    : const ColoredBox(
+                                        color: Colors.black26,
+                                        child: Center(
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2)));
+                              }),
+                            ),
+                          ),
+                        ),
+                      ),
+                    // одиночное фото в последней строке — на всю ширину
+                    if (row.length == 1) const Spacer(),
+                  ],
+                ),
+              if (cap.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(
+                      left: 6, right: 6, bottom: 4, top: 3),
+                  child: Text(cap,
+                      style: TextStyle(
+                          fontSize:
+                              ChatAppearanceManager.instance.messageFontSize,
+                          color: me
+                              ? Colors.white
+                              : theme.isDark
+                                  ? Colors.white
+                                  : Colors.black87)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFeedRow(List<Map<String, dynamic>> items, int idx) {
+    final m = items[idx];
+    final cfg = ChatAppearanceManager.instance;
+    final int id = m['id'] ?? 0;
+    final bool me = m['is_outgoing'] == true;
+    final theme = VolnaThemeManager.instance.current;
+    // Группировка фото-альбомов TDLib (media_album_id): рисуем одной сеткой
+    final int albumId = _albumIdOf(m);
+    if (albumId != 0 && (m['content']?['@type'] == 'messagePhoto')) {
+      if (idx > 0 &&
+          _albumIdOf(items[idx - 1]) == albumId &&
+          ((items[idx - 1]['is_outgoing'] ?? false) == me)) {
+        // Уже нарисовано более новым сообщением этой группы
+        return const SizedBox.shrink();
+      }
+      final List<Map<String, dynamic>> group = [m];
+      int k = idx;
+      while (k + 1 < items.length && group.length < 10) {
+        final n = items[k + 1];
+        final int nAlbum = _albumIdOf(n);
+        final String nKind = (n['content']?['@type'] ?? '').toString();
+        if (nAlbum != albumId ||
+            nKind != 'messagePhoto' ||
+            (n['is_outgoing'] ?? false) != me) break;
+        group.add(n);
+        k++;
+      }
+      if (group.length > 1) return _buildAlbum(group);
+    }
+    final target = tgService.getReplyTarget(m);
+    final reactions = tgService.getReactionsForMessage(m);
+    final chat = tgService.chats
         .cast<Map<String, dynamic>?>()
-        .firstWhere((c) => c?['id'] == chatId, orElse: () => null);
-    return _int64Of(chat?['message_auto_delete_time']);
-  }
+        .firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
+    final String chatType = chat?['type']?['@type']?.toString() ?? '';
+    final bool isChannel = chatType == 'chatTypeSupergroup' &&
+        (chat?['type']?['is_channel'] == true);
+    final bool isGroupLike =
+        chatType == 'chatTypeSupergroup' || chatType == 'chatTypeBasicGroup';
+    final int views = (m['interaction_info']?['view_count'] ?? 0) as int;
+    final int? msgDate = m['date'] as int?;
+    final bool isRead =
+        me && id > 0 && id <= (tgService.lastReadOutboxIds[widget.chatId] ?? 0);
 
-  // ===== Очистка кэша (TDLib optimizeStorage) =====
-  int storageCleanedBytes = -1; // -1 = очистка не запускалась
-  bool storageCleaning = false;
-
-  void optimizeStorage() {
-    if (storageCleaning) return;
-    storageCleaning = true;
-    storageCleanedBytes = -1;
-    notifyListeners();
-    // Подстраховка: если TDLib не ответит за 20 секунд — снимаем флаг
-    Timer(const Duration(seconds: 20), () {
-      if (storageCleaning) {
-        storageCleaning = false;
-        notifyListeners();
+    // Автор: пользователь (группы) или канал (посты каналов)
+    String authorName = '';
+    final sender = m['sender_id'] as Map<String, dynamic>?;
+    if (!me) {
+      if (sender?['@type'] == 'messageSenderUser') {
+        authorName = tgService.getUserName((sender?['user_id'] ?? 0) as int);
+      } else if (sender?['@type'] == 'messageSenderChat') {
+        final sChat = tgService.chats.cast<Map<String, dynamic>?>().firstWhere(
+            (c) => c?['id'] == sender?['chat_id'],
+            orElse: () => null);
+        authorName = sChat?['title']?.toString() ?? '';
       }
-    });
-    _send({
-      '@type': 'optimizeStorage',
-      'by_chat': [],
-      'by_type': [],
-      'chat_ids': [],
-      'exclude_chat_ids': [],
-      'return_deleted_file_statistics': false,
-      'return_file_statistics': false,
-    });
-  }
+    }
 
-  // ===== «В Волне с …»: локальная дата первого знакомства =====
-  final Map<int, String> userFirstSeen = {};
-  bool _firstSeenLoaded = false;
-
-  Future<void> _loadFirstSeen() async {
-    if (_firstSeenLoaded) return;
-    _firstSeenLoaded = true;
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final f = io.File('${dir.path}/volna_first_seen.json');
-      if (await f.exists()) {
-        final d = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        d.forEach((k, v) {
-          final id = int.tryParse(k);
-          if (id != null && id > 0) userFirstSeen[id] = v.toString();
+    return Dismissible(
+      key: ValueKey('row_$id'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
+        padding: const EdgeInsets.only(right: 18),
+        decoration: BoxDecoration(
+          color: theme.primary.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(cfg.bubbleRadius),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.reply, color: theme.primary),
+            const SizedBox(width: 6),
+            Text('Ответить',
+                style: TextStyle(
+                    color: theme.primary, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+      confirmDismiss: (_) async {
+        setState(() {
+          _editingMessage = null;
+          _replyingMessage = m;
         });
-      }
-    } catch (_) {}
+        return false;
+      },
+      child: Align(
+        alignment: me ? Alignment.centerRight : Alignment.centerLeft,
+        child: GestureDetector(
+          onLongPress: () => MessageActionsOverlay.show(
+            context: context,
+            tgService: tgService,
+            chatId: widget.chatId,
+            chatTitle: widget.chatTitle,
+            message: m,
+            isRead: isRead,
+            onReply: () => setState(() {
+              _editingMessage = null;
+              _replyingMessage = m;
+            }),
+            onEdit: () {
+              _editingMessage = m;
+              _msgCtrl.text = _extractCaptionOrText(m);
+            },
+          ),
+          onDoubleTap: () => _quickLike(m),
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
+            constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width * 0.78),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              gradient: _highlightedMsgId == id
+                  ? LinearGradient(colors: [theme.primary, theme.primary])
+                  : LinearGradient(
+                      colors: me
+                          ? theme.myBubbleGradient
+                          : theme.peerBubbleGradient),
+              // «Хвост» пузыря: у исходящих срезан нижний правый угол,
+              // у входящих — нижний левый
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(cfg.bubbleRadius),
+                topRight: Radius.circular(cfg.bubbleRadius),
+                bottomLeft: Radius.circular(
+                    me ? cfg.bubbleRadius : cfg.bubbleRadius * 0.35),
+                bottomRight: Radius.circular(
+                    me ? cfg.bubbleRadius * 0.35 : cfg.bubbleRadius),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: theme.isDark
+                      ? Colors.black.withValues(alpha: 0.3)
+                      : theme.primary.withValues(alpha: 0.12),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (target != null)
+                  GestureDetector(
+                    onTap: () => _jumpToReply(target['id'] as int, items),
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 4, horizontal: 8),
+                      decoration: BoxDecoration(
+                        color: theme.primary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(_extractCaptionOrText(target),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              TextStyle(color: theme.primary, fontSize: 12.5)),
+                    ),
+                  ),
+                if (authorName.isNotEmpty && (isChannel || isGroupLike)) ...[
+                  Text(authorName,
+                      style: TextStyle(
+                          color: _accent,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 2),
+                ],
+                _renderMessageBody(m, me),
+                if (reactions.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      for (final r in reactions)
+                        TweenAnimationBuilder<double>(
+                          key: ValueKey('react_${id}_${r['type']?['emoji']}'),
+                          tween: Tween(begin: 0.0, end: 1.0),
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.elasticOut,
+                          builder: (_, v, ch) => Transform.scale(
+                              scale: 0.4 + 0.6 * v,
+                              child: ch ?? const SizedBox.shrink()),
+                          child: GestureDetector(
+                            onTap: () => tgService.toggleReaction(
+                                widget.chatId,
+                                id,
+                                (r['type']?['emoji'] ?? '👍').toString(),
+                                r['is_chosen'] == true),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: (r['is_chosen'] == true)
+                                    ? theme.primary.withValues(alpha: 0.28)
+                                    : theme.primary.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '${(r['type']?['emoji'] ?? '👍')} ${r['total_count'] ?? 0}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: (r['is_chosen'] == true)
+                                      ? theme.primary
+                                      : (theme.isDark
+                                          ? Colors.white70
+                                          : Colors.black54),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                if (isChannel) ...[
+                  const SizedBox(height: 4),
+                  GestureDetector(
+                    onTap: _openLinkedChat,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.chat_bubble_outline,
+                            size: 18, color: theme.primary),
+                        const SizedBox(width: 8),
+                        Text('Прокомментировать',
+                            style: TextStyle(
+                                color: theme.primary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14)),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.chevron_right,
+                            color: Colors.grey, size: 20),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isChannel && views > 0) ...[
+                      Text('👁 $views',
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              color: theme.isDark
+                                  ? Colors.white54
+                                  : Colors.black45)),
+                      const SizedBox(width: 8),
+                    ],
+                    Text(_fmtClock(msgDate),
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            color: theme.isDark
+                                ? Colors.white54
+                                : Colors.black45)),
+                    if (me) ...[
+                      const SizedBox(width: 4),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 260),
+                        transitionBuilder: (child, anim) => ScaleTransition(
+                          scale:
+                              anim.drive(Tween<double>(begin: 0.5, end: 1.0)),
+                          child: child,
+                        ),
+                        child: Icon(
+                          isRead ? Icons.done_all : Icons.done,
+                          key: ValueKey('chk_${m['id']}_$isRead'),
+                          size: 14,
+                          color: isRead
+                              ? theme.primary
+                              : (theme.isDark
+                                  ? Colors.white38
+                                  : Colors.black38),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
-  Future<void> _markFirstSeen(int uid) async {
-    if (uid <= 0 || userFirstSeen.containsKey(uid)) return;
-    await _loadFirstSeen();
-    if (userFirstSeen.containsKey(uid)) return;
-    final now = DateTime.now();
-    final s =
-        '${now.day.toString().padLeft(2, '0')}.${now.month.toString().padLeft(2, '0')}.${now.year}';
-    userFirstSeen[uid] = s;
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final f = io.File('${dir.path}/volna_first_seen.json');
-      await f.writeAsString(
-          jsonEncode(userFirstSeen.map((k, v) => MapEntry(k.toString(), v))));
-    } catch (_) {}
-    notifyListeners();
+  // Плавное появление сообщения при первом построении
+  Widget _animateIn(String key, Widget child) {
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('anim_$key'),
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, ch) => Opacity(
+        opacity: v.clamp(0.0, 1.0),
+        child: Transform.translate(
+            offset: Offset(0, 14 * (1 - v)),
+            child: ch ?? const SizedBox.shrink()),
+      ),
+      child: child,
+    );
   }
 
-  String firstSeenDate(int uid) {
-    if (uid <= 0) return '';
-    return userFirstSeen[uid] ?? '';
+  BoxDecoration _chatWallpaper(
+      VolnaThemePreset theme, ChatAppearanceManager cfg) {
+    final colors = [
+      [theme.scaffoldBg, theme.scaffoldBg],
+      [theme.scaffoldBg, theme.primary.withValues(alpha: 0.14)],
+      [theme.scaffoldBg, theme.secondary.withValues(alpha: 0.16)],
+    ];
+    final idx = cfg.wallpaperIndex % 4;
+    if (idx == 3)
+      return BoxDecoration(
+          color: theme.scaffoldBg); // амбиент: рисует AmbientWallpaper
+    return BoxDecoration(
+      gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: colors[idx]),
+    );
   }
 
-  Map<String, dynamic>? getReplyTarget(Map<String, dynamic> msg) {
-    final rId =
-        msg['reply_to']?['message_id'] ?? msg['reply_to_message_id'] ?? 0;
-    if (rId == 0) return null;
-    return activeChatMessages.cast<Map<String, dynamic>?>().firstWhere(
-          (m) => m?['id'] == rId,
-          orElse: () => null,
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        tgService,
+        VolnaThemeManager.instance,
+        ChatAppearanceManager.instance
+      ]),
+      builder: (context, _) {
+        final theme = VolnaThemeManager.instance.current;
+        final chat = tgService.chats
+            .cast<Map<String, dynamic>?>()
+            .firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
+        final msgs = tgService.activeChatMessages;
+        List<Map<String, dynamic>> visible = msgs;
+        if (_isSearching) {
+          final q = _searchCtrl.text.trim().toLowerCase();
+          if (q.isNotEmpty) {
+            visible = msgs
+                .where(
+                    (m) => _extractCaptionOrText(m).toLowerCase().contains(q))
+                .toList();
+          }
+        }
+        final List<Map<String, dynamic>> serverRes = (_isSearching &&
+                _searchCtrl.text.trim().length >= 2 &&
+                visible.isEmpty)
+            ? tgService.searchResults
+            : <Map<String, dynamic>>[];
+        final Map<String, dynamic>? pin =
+            tgService.pinnedMessages[widget.chatId];
+        final cfg = ChatAppearanceManager.instance;
+        final BoxDecoration chatBg = _chatWallpaper(theme, cfg);
+        final bool pbActive = GlobalPlayback.instance.currentPath != null;
+        return Scaffold(
+          appBar: _buildTopBar(
+              theme,
+              tgService.blockedByPeerChatIds.contains(widget.chatId)
+                  ? 'был(а) давно'
+                  : tgService.getChatSubtitle(chat)),
+          body: Container(
+            decoration: chatBg,
+            child: Stack(
+              children: [
+                if (cfg.wallpaperIndex % 4 == 3) AmbientWallpaper(theme: theme),
+                Column(
+                  children: [
+                    if (pbActive) PlaybackBanner(compact: false),
+                    if (_isSearching && _searchCtrl.text.trim().isNotEmpty)
+                      Container(
+                        width: double.infinity,
+                        color: theme.primary.withValues(alpha: 0.12),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                visible.isEmpty
+                                    ? 'Ничего не найдено'
+                                    : 'Найдено сообщений: ${visible.length}',
+                                style: TextStyle(
+                                    color: theme.primary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            if (visible.isNotEmpty) ...[
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.keyboard_arrow_up,
+                                    size: 20),
+                                color: theme.primary,
+                                onPressed: () => _searchJump(-1, visible),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.keyboard_arrow_down,
+                                    size: 20),
+                                color: theme.primary,
+                                onPressed: () => _searchJump(1, visible),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    if (pin != null)
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                        padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                        decoration: BoxDecoration(
+                          color: theme.isDark ? theme.surfaceBg : Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                              color: theme.primary.withValues(alpha: 0.35)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.push_pin,
+                                size: 16, color: theme.primary),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: () =>
+                                    _jumpToReply((pin['id'] ?? 0) as int, msgs),
+                                child: Text(
+                                  _extractCaptionOrText(pin),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: 13,
+                                      color: theme.isDark
+                                          ? Colors.white70
+                                          : Colors.black87),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.close, size: 16),
+                              onPressed: () => tgService.unpinMessage(
+                                  widget.chatId, (pin['id'] ?? 0) as int),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Expanded(
+                      child: serverRes.isNotEmpty
+                          ? ListView.builder(
+                              itemCount: serverRes.length,
+                              padding: const EdgeInsets.all(8),
+                              itemBuilder: (_, i) {
+                                final msg = serverRes[i];
+                                final bool isOut = msg['is_outgoing'] == true;
+                                final dt = DateTime.fromMillisecondsSinceEpoch(
+                                    (msg['date'] ?? 0) * 1000);
+                                final String when =
+                                    '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                                return ListTile(
+                                  leading: Icon(
+                                      isOut
+                                          ? Icons.arrow_outward
+                                          : Icons.call_received_outlined,
+                                      color: theme.primary,
+                                      size: 18),
+                                  title: Text(_extractCaptionOrText(msg),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 13.5)),
+                                  subtitle: Text(when,
+                                      style: const TextStyle(fontSize: 11)),
+                                  onTap: () {
+                                    final int targetId = msg['id'] as int;
+                                    final int pos = visible
+                                        .indexWhere((x) => x['id'] == targetId);
+                                    if (pos >= 0) {
+                                      setState(() => _isSearching = false);
+                                      _jumpToReply(targetId, visible);
+                                    } else {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(const SnackBar(
+                                              content: Text(
+                                                  'Сообщение далеко в истории — прокрутите к нему вручную')));
+                                    }
+                                  },
+                                );
+                              },
+                            )
+                          : NotificationListener<ScrollEndNotification>(
+                              onNotification: (n) {
+                                if (n.metrics.extentAfter < 300)
+                                  tgService.loadOlderMessages();
+                                return false;
+                              },
+                              child: ListView.builder(
+                                reverse: true,
+                                controller: _scrollCtrl,
+                                itemCount: visible.length,
+                                itemBuilder: (_, i) {
+                                  Widget row = _animateIn(
+                                    '${visible[i]['id']}_${visible[i]['is_outgoing'] == true}',
+                                    _buildDaySeparatedRow(visible, i),
+                                  );
+                                  // Отметка «прочитано»: аватар собеседника под последним исходящим сообщением
+                                  if (i == 0 && visible.isNotEmpty) {
+                                    final first = visible[0];
+                                    final bool isOut =
+                                        first['is_outgoing'] == true;
+                                    final int lastRead = tgService
+                                            .lastReadOutboxIds[widget.chatId] ??
+                                        0;
+                                    if (isOut &&
+                                        (first['id'] as int) <= lastRead) {
+                                      final chat = tgService.chats
+                                          .cast<Map<String, dynamic>?>()
+                                          .firstWhere(
+                                              (c) => c?['id'] == widget.chatId,
+                                              orElse: () => null);
+                                      final String? peerAvatar = tgService
+                                          .getFilePath(chat?['photo']?['small']
+                                              as Map<String, dynamic>?);
+                                      row = Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          row,
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                                right: 12, top: 1, bottom: 3),
+                                            child: CircleAvatar(
+                                              radius: 8,
+                                              backgroundColor: theme.secondary
+                                                  .withValues(alpha: 0.25),
+                                              backgroundImage: peerAvatar !=
+                                                      null
+                                                  ? FileImage(File(peerAvatar))
+                                                  : null,
+                                              child: peerAvatar == null
+                                                  ? null
+                                                  : null,
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    }
+                                  }
+                                  return row;
+                                },
+                              ),
+                            ),
+                    ),
+                    if (_replyingMessage != null)
+                      ListTile(
+                        dense: true,
+                        title: Text(_extractCaptionOrText(_replyingMessage!),
+                            maxLines: 1),
+                        trailing: IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () =>
+                                setState(() => _replyingMessage = null)),
+                      ),
+                    if (tgService.blockedByPeerChatIds.contains(widget.chatId))
+                      // Меня заблокировали: поле ввода заменяет баннер
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 15),
+                        decoration: BoxDecoration(
+                          color: theme.isDark ? theme.surfaceBg : Colors.white,
+                          borderRadius: BorderRadius.circular(26),
+                          border: Border.all(
+                              color: theme.isDark
+                                  ? Colors.white10
+                                  : Colors.black12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.block,
+                                color: Colors.redAccent, size: 22),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                  'Данный пользователь заблокировал Вас',
+                                  style: TextStyle(
+                                      fontSize: 14,
+                                      color: theme.isDark
+                                          ? Colors.white70
+                                          : Colors.black54)),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (tgService.blockedChatIds.contains(widget.chatId))
+                      // Я заблокировал юзера: кнопка «Разблокировать»
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TapScale(
+                                scale: 0.96,
+                                onTap: () {
+                                  final chat = tgService.chats
+                                      .cast<Map<String, dynamic>?>()
+                                      .firstWhere(
+                                          (c) => c?['id'] == widget.chatId,
+                                          orElse: () => null);
+                                  final int uid =
+                                      ((chat?['type']?['user_id'] ?? 0) as int);
+                                  if (uid > 0) {
+                                    tgService.setMessageSenderBlocked(
+                                        uid, false);
+                                  }
+                                },
+                                child: Container(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  decoration: BoxDecoration(
+                                    color: theme.isDark
+                                        ? theme.surfaceBg
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(26),
+                                    border: Border.all(
+                                        color: theme.primary
+                                            .withValues(alpha: 0.5)),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(Icons.block,
+                                          color: Colors.redAccent, size: 20),
+                                      const SizedBox(width: 8),
+                                      Text('Разблокировать и написать',
+                                          style: TextStyle(
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: theme.primary)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: theme.isDark ? theme.surfaceBg : Colors.white,
+                          borderRadius: BorderRadius.circular(26),
+                          border: Border.all(
+                              color: theme.isDark
+                                  ? Colors.white10
+                                  : Colors.black12),
+                        ),
+                        child: Row(
+                          children: [
+                            TapScale(
+                              scale: 0.82,
+                              child: IconButton(
+                                  icon:
+                                      const Icon(Icons.emoji_emotions_outlined),
+                                  onPressed: () => setState(() =>
+                                      _showMediaPanel = !_showMediaPanel)),
+                            ),
+                            TapScale(
+                              scale: 0.82,
+                              child: IconButton(
+                                icon: const Icon(Icons.attach_file),
+                                onPressed: () =>
+                                    ChatFloatingMenus.showAttachmentSheet(
+                                  context: context,
+                                  onPickGallery: _sendFromGallery,
+                                  onPickFile: _sendDocument,
+                                  onPickMusic: _sendMusic,
+                                  onSendLocation: _sendLocation,
+                                  onSendContact: _sendContactDialog,
+                                  onCreatePoll: _createPollDialog,
+                                  onSendLink: _sendLinkDialog,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                                child: TextField(
+                                    controller: _msgCtrl,
+                                    decoration: const InputDecoration(
+                                        hintText: 'Сообщение'))),
+                            if (_isRecordingVoice) ...[
+                              Text(_fmtRecordTime(),
+                                  style: const TextStyle(
+                                      color: Colors.redAccent,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12)),
+                              TapScale(
+                                scale: 0.82,
+                                child: IconButton(
+                                  tooltip: 'Отменить запись',
+                                  icon: const Icon(Icons.delete_outline,
+                                      color: Colors.redAccent),
+                                  onPressed: () =>
+                                      _finishVoiceCapture(discard: true),
+                                ),
+                              ),
+                              PulseIcon(
+                                max: 1.22,
+                                period: const Duration(milliseconds: 700),
+                                child: IconButton(
+                                  tooltip: 'Отправить голосовое',
+                                  icon: const Icon(Icons.send,
+                                      color: Color(0xFF00F5D4)),
+                                  onPressed: () => _finishVoiceCapture(),
+                                ),
+                              ),
+                            ] else ...[
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 220),
+                                transitionBuilder: (child, anim) =>
+                                    ScaleTransition(
+                                  scale: anim.drive(
+                                      Tween<double>(begin: 0.55, end: 1.0)),
+                                  child: FadeTransition(
+                                      opacity: anim, child: child),
+                                ),
+                                child: TapScale(
+                                  key: _msgCtrl.text.trim().isEmpty
+                                      ? const ValueKey('ic_mic')
+                                      : const ValueKey('ic_send'),
+                                  scale: 0.8,
+                                  child: _msgCtrl.text.trim().isEmpty
+                                      ? IconButton(
+                                          tooltip: 'Голосовое сообщение',
+                                          icon: const Icon(
+                                              Icons.mic_none_rounded),
+                                          onPressed: _beginVoiceCapture,
+                                        )
+                                      : IconButton(
+                                          icon:
+                                              Icon(Icons.send, color: _accent),
+                                          onPressed: () {
+                                            if (_editingMessage != null) {
+                                              final editKind =
+                                                  (_editingMessage!['content']
+                                                      as Map<String,
+                                                          dynamic>?)?['@type'];
+                                              if (editKind == 'messagePhoto') {
+                                                tgService.editMessageCaption(
+                                                    widget.chatId,
+                                                    _editingMessage!['id']
+                                                        as int,
+                                                    _msgCtrl.text);
+                                              } else {
+                                                tgService.editTextMessage(
+                                                    widget.chatId,
+                                                    _editingMessage!['id']
+                                                        as int,
+                                                    _msgCtrl.text);
+                                              }
+                                              setState(
+                                                  () => _editingMessage = null);
+                                            } else if (_replyingMessage !=
+                                                null) {
+                                              tgService.sendReplyMessage(
+                                                  widget.chatId,
+                                                  _msgCtrl.text,
+                                                  _replyingMessage!['id']
+                                                      as int);
+                                              setState(() =>
+                                                  _replyingMessage = null);
+                                            } else {
+                                              tgService.sendTextMessage(
+                                                  widget.chatId, _msgCtrl.text);
+                                            }
+                                            _msgCtrl.clear();
+                                          },
+                                        ),
+                                ),
+                              ),
+                              TapScale(
+                                scale: 0.82,
+                                child: IconButton(
+                                  tooltip: 'Видеосообщение (кружок)',
+                                  icon: const Icon(
+                                      Icons.video_camera_back_outlined),
+                                  onPressed: _recordVideoCircle,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    if (_showMediaPanel)
+                      SizedBox(
+                        height: 220,
+                        child: MediaPickerPanel(
+                          tgService: tgService,
+                          chatId: widget.chatId,
+                          onEmojiSelected: (e) => _msgCtrl.text += e,
+                          onPostcardSelected: (card) {
+                            Future<String> future =
+                                PostcardGenerator.renderToPng(card);
+                            future.then((path) {
+                              tgService.sendPhotoMessage(widget.chatId, path,
+                                  'Открытка: ${card.title}');
+                            });
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         );
+      },
+    );
+  }
+}
+
+/// Плеер GIF/видео-стикеров: зацикленное автоматическое видео.
+class _GifPlayer extends StatefulWidget {
+  final String path;
+  final double width;
+  final bool isSticker;
+  const _GifPlayer(
+      {required this.path, required this.width, this.isSticker = false});
+
+  @override
+  State<_GifPlayer> createState() => _GifPlayerState();
+}
+
+class _GifPlayerState extends State<_GifPlayer> {
+  VideoPlayerController? _ctrl;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _GifPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) _load();
+  }
+
+  Future<void> _load() async {
+    final c = VideoPlayerController.file(File(widget.path));
+    _ctrl = c;
+    try {
+      await c.initialize();
+      c.setLooping(true);
+      await c.setVolume(0.0);
+      await c.play();
+      if (mounted) setState(() => _ready = true);
+    } catch (_) {
+      if (mounted) setState(() => _ready = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _ctrl;
+    if (!_ready || c == null || !c.value.isInitialized) {
+      return SizedBox(
+        width: widget.width,
+        height: widget.width,
+        child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+    }
+    final double h = c.value.size.height > 0
+        ? c.value.size.width > 0
+            ? widget.width * c.value.size.height / c.value.size.width
+            : widget.width
+        : widget.width;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(widget.isSticker ? 12 : 14),
+      child: SizedBox(
+        width: widget.width,
+        height: h,
+        child: FittedBox(
+          fit: BoxFit.contain,
+          child: SizedBox(
+            width: c.value.size.width,
+            height: c.value.size.height,
+            child: VideoPlayer(c),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Плитка плеера для голосовых и музыки: воспроизводит через
+/// GlobalPlayback — баннер появляется поверх чат-листа и в чате.
+class _PlaybackTile extends StatelessWidget {
+  final String? localPath;
+  final int durationSec;
+  final int chatId;
+  final int messageId;
+  final String kind;
+  final String title;
+
+  const _PlaybackTile(
+      {required this.localPath,
+      required this.durationSec,
+      required this.chatId,
+      required this.messageId,
+      required this.kind,
+      required this.title});
+
+  String _fmt(int secs) {
+    final m = secs ~/ 60;
+    final r = secs % 60;
+    return '$m:${r.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = VolnaThemeManager.instance.current;
+    final gp = GlobalPlayback.instance;
+    final bool isThis = gp.currentPath != null && gp.currentPath == localPath;
+    final bool active = isThis;
+    final int shown =
+        active && gp.total.inSeconds > 0 ? gp.total.inSeconds : durationSec;
+    final int pos = active ? gp.position.inSeconds : 0;
+    final double frac = active && gp.total.inMilliseconds > 0
+        ? (gp.position.inMilliseconds / gp.total.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
+    final iconColor = theme.isDark ? Colors.white70 : Colors.black54;
+    return Container(
+      width: 240,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: localPath == null
+                ? null
+                : () => GlobalPlayback.instance.play(localPath!,
+                    chatId: chatId,
+                    messageId: messageId,
+                    kind: kind,
+                    title: title),
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: theme.primary.withValues(alpha: 0.16),
+                shape: BoxShape.circle,
+              ),
+              child: localPath == null
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: Center(
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: theme.primary)))
+                  : Icon(
+                      active && gp.playing
+                          ? Icons.pause
+                          : (kind == 'voice'
+                              ? Icons.graphic_eq
+                              : Icons.play_arrow),
+                      color: theme.primary,
+                      size: 20,
+                    ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (kind == 'audio')
+                  Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: theme.isDark ? Colors.white : Colors.black87)),
+                const SizedBox(height: 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: frac > 0 ? frac : null,
+                    minHeight: 4,
+                    backgroundColor:
+                        theme.isDark ? Colors.white12 : Colors.black12,
+                    valueColor: AlwaysStoppedAnimation<Color>(theme.primary),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text('${_fmt(pos)} / ${_fmt(shown)}',
+                    style: TextStyle(fontSize: 11, color: iconColor)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class FullScreenImageViewer extends StatelessWidget {
+  final String imagePath;
+  const FullScreenImageViewer({super.key, required this.imagePath});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(backgroundColor: Colors.black),
+      body:
+          Center(child: InteractiveViewer(child: Image.file(File(imagePath)))),
+    );
+  }
+}
+
+// ================= Амбиентные (живые) обои чата =================
+
+class AmbientWallpaper extends StatefulWidget {
+  final VolnaThemePreset theme;
+  const AmbientWallpaper({super.key, required this.theme});
+
+  @override
+  State<AmbientWallpaper> createState() => _AmbientWallpaperState();
+}
+
+class _AmbientWallpaperState extends State<AmbientWallpaper>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 14))
+        ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.theme;
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, __) => Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  t.scaffoldBg,
+                  t.primary.withValues(alpha: 0.14),
+                  t.secondary.withValues(alpha: 0.12),
+                  t.scaffoldBg,
+                ],
+                stops: const [0, 0.35, 0.7, 1],
+                transform: GradientRotation(6.283 * _c.value),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
