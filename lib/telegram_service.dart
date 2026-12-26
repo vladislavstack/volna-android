@@ -127,6 +127,10 @@ class TelegramService extends ChangeNotifier {
   final Map<int, List<Map<String, dynamic>>> chatMediaFiles = {};
   final Map<int, Map<String, dynamic>> supergroupFullCache = {};
   final Map<int, Map<String, dynamic>> userFullCache = {};
+  // Вкладки профиля: публикации (истории), ссылки и музыка из чата
+  final Map<int, List<Map<String, dynamic>>> chatStoriesCache = {};
+  final Map<int, List<Map<String, dynamic>>> chatLinkFiles = {};
+  final Map<int, List<Map<String, dynamic>>> chatAudioFiles = {};
 
   Future<void> init() async {
     // Двойной init создаёт второй клиент на ту же базу ->
@@ -828,6 +832,33 @@ class TelegramService extends ChangeNotifier {
         notifyListeners();
       }
     } else if (type == 'messages' &&
+        (u['@extra']?.toString() ?? '').startsWith('links_')) {
+      final int cId = int.tryParse((u['@extra'] as String).substring(6)) ?? 0;
+      if (cId > 0) {
+        chatLinkFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        notifyListeners();
+      }
+    } else if (type == 'messages' &&
+        (u['@extra']?.toString() ?? '').startsWith('audio_')) {
+      final int cId = int.tryParse((u['@extra'] as String).substring(6)) ?? 0;
+      if (cId > 0) {
+        chatAudioFiles[cId] = (u['messages'] as List<dynamic>? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        notifyListeners();
+      }
+    } else if (type == 'stories' &&
+        (u['@extra']?.toString() ?? '').startsWith('stories_')) {
+      final int cId = int.tryParse((u['@extra'] as String).substring(8)) ?? 0;
+      if (cId > 0) {
+        chatStoriesCache[cId] = (u['stories'] as List<dynamic>? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        notifyListeners();
+      }
+    } else if (type == 'messages' &&
         (u['@extra']?.toString() ?? '') == 'srch') {
       searchResults = (u['messages'] as List<dynamic>? ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
@@ -1499,6 +1530,44 @@ class TelegramService extends ChangeNotifier {
       'filter': {'@type': 'searchMessagesFilterPhotoAndVideo'},
       'limit': 100,
       '@extra': 'media_$chatId',
+    });
+  }
+
+  void requestChatLinks(int chatId) {
+    if (chatLinkFiles.containsKey(chatId)) return;
+    _send({
+      '@type': 'searchChatMessages',
+      'chat_id': chatId,
+      'query': '',
+      'filter': {'@type': 'searchMessagesFilterUrl'},
+      'limit': 100,
+      '@extra': 'links_$chatId',
+    });
+  }
+
+  void requestChatAudio(int chatId) {
+    if (chatAudioFiles.containsKey(chatId)) return;
+    _send({
+      '@type': 'searchChatMessages',
+      'chat_id': chatId,
+      'query': '',
+      'filter': {'@type': 'searchMessagesFilterAudio'},
+      'limit': 100,
+      '@extra': 'audio_$chatId',
+    });
+  }
+
+  /// Истории, опубликованные в профиле чата (вкладка «Публикации»).
+  void requestChatStories(int chatId) {
+    if (chatStoriesCache.containsKey(chatId)) return;
+    // Пустой кэш сразу, чтобы не ретраить при ошибке (например, нет премиума)
+    chatStoriesCache[chatId] = [];
+    _send({
+      '@type': 'getChatPostedToChatPageStories',
+      'chat_id': chatId,
+      'from_story_id': 0,
+      'limit': 20,
+      '@extra': 'stories_$chatId',
     });
   }
 
