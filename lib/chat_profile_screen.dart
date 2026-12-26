@@ -38,6 +38,9 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   bool _muted = false;
   String _tab = 'files';
 
+  /// Титул аппбара виден только когда шапка уехала вверх (как в Telegram)
+  bool _barTitleVisible = false;
+
   Map<String, dynamic>? get _chat => tgService.chats
       .cast<Map<String, dynamic>?>()
       .firstWhere((c) => c?['id'] == widget.chatId, orElse: () => null);
@@ -227,6 +230,10 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   }
 
   void _openMenu() {
+    if (_isChannel) {
+      _openChannelMenu();
+      return;
+    }
     ChatFloatingMenus.showChatOptionsMenu(
       context: context,
       tgService: tgService,
@@ -237,6 +244,61 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
       onWallpaperTap: () => Navigator.push(
           context, CupertinoPageRoute(builder: (_) => ChatSettingsScreen())),
     );
+  }
+
+  /// Меню канала как в Telegram: подарок, обсуждение, ярлык, выход.
+  void _openChannelMenu() {
+    final theme = VolnaThemeManager.instance.current;
+    final Color textColor = theme.isDark ? Colors.white : Colors.black87;
+    PopupMenuItem<String> item(String value, IconData icon, String label,
+        {bool danger = false}) {
+      return PopupMenuItem<String>(
+        value: value,
+        child: Row(
+          children: [
+            Icon(icon,
+                color: danger
+                    ? Colors.redAccent
+                    : (theme.isDark ? Colors.white70 : Colors.black54),
+                size: 22),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: 15,
+                      color: danger ? Colors.redAccent : textColor)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    showMenu<String>(
+      context: context,
+      color: theme.isDark ? theme.surfaceBg : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: theme.primary.withValues(alpha: 0.4)),
+      ),
+      position: const RelativeRect.fromLTRB(100, 88, 14, 0),
+      items: [
+        item('gift', Icons.card_giftcard, 'Отправить подарок'),
+        item('disc', Icons.chat_bubble_outline, 'Просмотреть обсуждение'),
+        item('pin', Icons.push_pin_outlined, 'Создать ярлык'),
+        item('leave', Icons.logout, 'Покинуть канал', danger: true),
+      ],
+    ).then((val) {
+      if (!mounted || val == null) return;
+      if (val == 'gift') {
+        _soon('Подарки Volna появятся в ближайших обновлениях');
+      } else if (val == 'disc') {
+        _openDiscussion();
+      } else if (val == 'pin') {
+        _soon('Ярлыки Volna появятся в ближайших обновлениях');
+      } else if (val == 'leave') {
+        _leaveChannel();
+      }
+    });
   }
 
   int _memberCount() {
@@ -1291,11 +1353,21 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
   Widget _buildStoriesGrid(VolnaThemePreset theme) {
     final stories = tgService.chatStoriesCache[widget.chatId] ?? const [];
     if (stories.isEmpty) {
+      final String? err = tgService.chatStoriesError[widget.chatId];
       return Center(
-        child: Text('Публикаций пока нет',
-            style: TextStyle(
-                color: theme.isDark ? Colors.white54 : Colors.black45,
-                fontSize: 15)),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(err ?? 'Публикаций пока нет',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: err != null
+                      ? (theme.isDark ? Colors.redAccent : Colors.red)
+                      : (theme.isDark ? Colors.white54 : Colors.black45),
+                  fontSize: 13.5)),
+          if (err != null)
+            TextButton(
+                onPressed: () => tgService.retryChatStories(widget.chatId),
+                child: const Text('Повторить попытку')),
+        ]),
       );
     }
     return GridView.builder(
@@ -1666,37 +1738,60 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
         final theme = VolnaThemeManager.instance.current;
         return Scaffold(
           backgroundColor: theme.scaffoldBg,
-          body: NestedScrollView(
-            headerSliverBuilder: (_, __) => [
-              SliverAppBar(
-                pinned: true,
-                expandedHeight: _isChannel ? 410 : 330,
-                // Стеклянный бар: полупрозрачный фон, без тени и подсветки
-                backgroundColor: theme.scaffoldBg.withValues(alpha: 0.88),
-                surfaceTintColor: Colors.transparent,
-                elevation: 0,
-                scrolledUnderElevation: 0,
-                automaticallyImplyLeading: false,
-                titleSpacing: 8,
-                title: Text(
-                  widget.chatTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 16.5),
+          body: NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              final double th = (_isChannel ? 410 : 330) - 120;
+              final bool collapsed = n.metrics.pixels >= th;
+              if (collapsed != _barTitleVisible) {
+                setState(() => _barTitleVisible = collapsed);
+              }
+              return false;
+            },
+            child: NestedScrollView(
+              headerSliverBuilder: (_, __) => [
+                SliverAppBar(
+                  pinned: true,
+                  expandedHeight: _isChannel ? 410 : 330,
+                  // Стеклянный бар: полупрозрачный фон, без тени и подсветки
+                  backgroundColor: theme.scaffoldBg.withValues(alpha: 0.88),
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 0,
+                  scrolledUnderElevation: 0,
+                  automaticallyImplyLeading: false,
+                  titleSpacing: 8,
+                  leading: _barTitleVisible
+                      ? IconButton(
+                          icon: const Icon(Icons.arrow_back_ios_new, size: 20),
+                          onPressed: () => Navigator.pop(context))
+                      : null,
+                  actions: [
+                    if (_barTitleVisible)
+                      IconButton(
+                          icon: const Icon(Icons.more_vert),
+                          onPressed: _openMenu),
+                  ],
+                  title: _barTitleVisible
+                      ? Text(
+                          widget.chatTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 16.5),
+                        )
+                      : const SizedBox.shrink(),
+                  flexibleSpace: FlexibleSpaceBar(
+                      background: _isChannel
+                          ? _buildChannelHeader(theme)
+                          : _buildHeader(theme)),
                 ),
-                flexibleSpace: FlexibleSpaceBar(
-                    background: _isChannel
-                        ? _buildChannelHeader(theme)
-                        : _buildHeader(theme)),
-              ),
-            ],
-            body: Column(
-              children: [
-                if (!_isChannel) _buildInfoCard(theme),
-                _buildTabBar(theme),
-                Expanded(child: _tabContent(theme)),
               ],
+              body: Column(
+                children: [
+                  if (!_isChannel) _buildInfoCard(theme),
+                  _buildTabBar(theme),
+                  Expanded(child: _tabContent(theme)),
+                ],
+              ),
             ),
           ),
         );
